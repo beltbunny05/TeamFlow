@@ -499,3 +499,11 @@ Os estados de carregamento, erro e ausência de registros foram verificados por 
 - `docker compose config`, health checks e `git diff --check` aprovados.
 
 O núcleo está tecnicamente **APTO para iniciar a Etapa 36.4.1**, condicionando a próxima etapa à manutenção da separação de dados e à correção visual planejada. A Etapa 36.4 não foi iniciada.
+
+## 28. Contrato REST agregado da timeline — Etapa 36.4.1 — 2026-12-09
+
+Foi implementado o endpoint de leitura `GET /planning/timeline?from=yyyy-MM-dd&to=yyyy-MM-dd[&proposalId=UUID]`. O Planning Service agrega o planejamento confirmado e, somente quando solicitado por identificador, uma proposta específica. As visões de projetos, equipes e funcionários referenciam as mesmas alocações canônicas, preservando snapshots confirmados, integrantes compartilhados, localidades, indisponibilidades, transportes pendentes/confirmados e alertas conhecidos do payload da proposta.
+
+O intervalo é inclusivo, datas originais são preservadas e duração pendente permanece nula. A consulta não modifica o estado. A integração remota usa Project/Team Service sem acesso direto aos bancos. Falhas remotas são explícitas (`503`), referências são isoladas por organização e não há combinação automática de DRAFTs.
+
+Validações adicionadas: `TimelineServiceTest`; 29 testes do Planning Service passaram (incluindo 4 Testcontainers com PostgreSQL real), build Docker e suíte Maven/JDK 21 aprovados. Smoke HTTP após reconstrução confirmou preflight CORS, planejamento confirmado, proposta explícita, isolamento organizacional, intervalo inválido e origem bloqueada. Limitações: clientes remotos atuais paginam até 100 registros e memberships/indisponibilidades ainda exigem chamadas por recurso devido aos contratos existentes; não foi introduzida nova API de lote nem migration. Não houve instrumentação endpoint-específica de quantidade/tempo de chamadas REST nesta etapa.

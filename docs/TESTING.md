@@ -254,3 +254,41 @@ Os testes frontend verificam estados de carregamento, erro e ausência de regist
 - `docker compose config`, health checks e `git diff --check`: aprovados.
 
 Este checkpoint não valida a suíte completa de integração Testcontainers nem a consistência distribuída entre bancos. Ele confirma a integração HTTP local e o isolamento organizacional para o cenário executado.
+
+## Etapa 36.4.1 — contrato agregado da timeline
+
+O teste unitário `TimelineServiceTest` cobre intervalo inválido, interseção inclusiva, exclusão de compromissos fora do intervalo, separação entre confirmado e proposta explícita, referências compartilhadas nas visões de equipe/funcionário e transporte pendente sem duração inventada. O agregado utiliza somente os clientes REST existentes e não altera o estado operacional.
+
+Comando reproduzível:
+
+```bash
+docker run --rm -v "$PWD/backend/planning-service:/build" -v /Users/vitorcoelho/.m2:/root/.m2 -w /build \
+  maven:3.9.11-eclipse-temurin-21 mvn -B test
+```
+
+Smoke HTTP:
+
+```bash
+curl -sS -H 'X-Organization-Id: cccccccc-cccc-4ccc-8ccc-cccccccccccc' \
+  'http://localhost:8084/planning/timeline?from=2027-03-01&to=2027-03-31'
+```
+
+A suíte Testcontainers continua dependente de Docker acessível ao processo Maven; quando esse acesso não estiver disponível, isso deve ser reportado separadamente, sem classificar a suíte como aprovada.
+
+Resultado desta etapa: `TimelineServiceTest` 3/3; `PlanningServiceTest` 19/19; `PlanningRepositoryIntegrationTest` 4/4; `RemoteClientTimeoutTest` 1/1; `HealthControllerTest` 1/1; benchmark técnico 1/1. Total do Planning Service: 29 testes aprovados, 0 falhas, 0 erros e 0 ignorados. A integração PostgreSQL usou Testcontainers 1.21.4, PostgreSQL 16 e Flyway v1–v4 reais.
+
+Execução Testcontainers reproduzível no Docker Desktop macOS quando o Maven host não está instalado:
+
+```bash
+docker run --rm \
+  -e TESTCONTAINERS_RYUK_DISABLED=true \
+  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD/backend/planning-service:/build" \
+  -v /Users/vitorcoelho/.m2:/root/.m2 -w /build \
+  maven:3.9.11-eclipse-temurin-21 mvn -B test
+```
+
+Sem `TESTCONTAINERS_HOST_OVERRIDE`, o runner encontrou o Docker, mas a aplicação de teste não alcançou a porta publicada do PostgreSQL (`Connection ... refused`). Com o override, a suíte passou. Ryuk foi desabilitado somente no runner efêmero para evitar a falha de conexão de retorno observada; a execução termina o PostgreSQL de teste e não altera o PostgreSQL do Compose. Não foram removidos volumes ou containers do ambiente operacional.
+
+O endpoint agregado foi validado por HTTP após reconstrução do Planning Service: preflights para `localhost:5173` e `127.0.0.1:5173` retornaram `200`; leitura confirmada da organização sintética retornou um projeto, uma equipe e uma alocação; proposta explícita retornou `source: PROPOSAL`, versão e itens separados; outra organização retornou listas vazias; intervalo inválido retornou `400`; origem não autorizada retornou `403`. O build React continuou aprovado com 13 testes frontend.

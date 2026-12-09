@@ -10,7 +10,7 @@ O frontend atual é uma aplicação React/Vite sem roteador ou biblioteca de est
 
 O CSS atual ainda usa a direção visual anterior (papel, marrom, Georgia, raios de borda e experiência mobile) e contém uma evolução parcial de sidebar. Isso conflita com Titanium Workspace/Electric Navy, Industrial Surface/Soft Contrast, Chakra Petch/Geist, ausência de tracejados e mobile fora do MVP. A adaptação deve ser incremental, sem manter duas linguagens visuais em paralelo.
 
-O backend oferece alocações, transportes, disponibilidade, conflitos, exceções, propostas versionadas, aprovação integral/seletiva, snapshots, `RETAIN/CREATE/UPDATE/CANCEL`, lock por organização e detecção de obsolescência. Não oferece contratos para timeline agregada, múltiplos rascunhos nomeados, histórico de rascunhos, undo/redo ou comparação de alternativas como recurso independente. `REALLOCATE` existe no endpoint de exceções, mas o replanejamento de cadeias longas e sua revisão visual não estão demonstrados.
+O backend oferece alocações, transportes, disponibilidade, conflitos, exceções, propostas versionadas, aprovação integral/seletiva, snapshots, `RETAIN/CREATE/UPDATE/CANCEL`, lock por organização, detecção de obsolescência e o contrato agregado de leitura `GET /planning/timeline`. Não oferece múltiplos rascunhos nomeados, histórico de rascunhos, undo/redo ou comparação de alternativas como recurso independente. `REALLOCATE` existe no endpoint de exceções, mas o replanejamento de cadeias longas e sua revisão visual não estão demonstrados.
 
 Classificações usadas abaixo:
 
@@ -30,7 +30,7 @@ Contratos efetivamente identificados:
 - Project: CRUD paginado de `/projects`.
 - Todos os serviços de negócio dependem de `X-Organization-Id`; autenticação/autorização real não estão disponíveis.
 
-Os contratos atuais são suficientes para uma primeira consulta operacional e revisão de propostas, mas não para timeline completa por projeto/equipe/funcionário, rascunhos múltiplos, histórico navegável, undo/redo, comparação formal de alternativas ou cadeia de replanejamento. Não devem ser inventados endpoints frontend para suprir essas lacunas; a necessidade deve ser avaliada como expansão explícita de contrato.
+Os contratos atuais agora oferecem uma consulta agregada de leitura por projeto/equipe/funcionário, mas não uma timeline visual completa, rascunhos múltiplos, histórico navegável, undo/redo, comparação formal de alternativas ou cadeia de replanejamento. Não devem ser inventados endpoints frontend para suprir essas lacunas; a necessidade deve ser avaliada como expansão explícita de contrato.
 
 ## 3. Matriz de rastreabilidade das decisões do dashboard
 
@@ -38,7 +38,7 @@ Os contratos atuais são suficientes para uma primeira consulta operacional e re
 
 | Decisão | Requisitos/regras | Contratos e componentes atuais | Testes/evidências | Lacunas e dependências | Status |
 |---|---|---|---|---|---|
-| DD-21 Visões integradas | RF-045–047; RN-BR-001, 002, 025 | `GET /allocations`, Team/Project CRUD; `PlanningPage`, páginas cadastrais | aceitação REST consultou alocações; não há três timelines | timeline agregada, filtros e consistência entre visões; depende de modelo de consulta | Parcialmente implementada |
+| DD-21 Visões integradas | RF-045–047; RN-BR-001, 002, 025 | `GET /planning/timeline`; `PlanningPage`, páginas cadastrais | `TimelineServiceTest` e smoke HTTP confirmado/proposta/isolamento | timeline visual, filtros e navegação ainda dependem da etapa frontend | Implementada parcialmente |
 | DD-22 Escala temporal | RF-019–022, 045–047; RN-BR-021–024 | nenhum componente de escala/timeline | testes de intervalos são backend | cabeçalho, escalas, hoje, scroll fixo e limites de datas; depende de timeline | Ausente |
 | DD-23 Identificação visual | RF-047; RN-BR-041 | CSS antigo e tabelas; payload traz estados | estados backend testados; identidade visual não testada | tokens, cor estável, proposta/confirmado, transporte, conflito e acessibilidade cromática | Parcialmente implementada |
 | DD-24 Interação progressiva | RF-045–047; RN-BR-041, 050 | botões e tabelas; não há popover/modal contextual comum | foco básico em CSS; sem teste de teclado | hover, popover, foco restaurado e edição complexa | Parcialmente implementada |
@@ -89,7 +89,7 @@ Os contratos atuais são suficientes para uma primeira consulta operacional e re
 - O Planning Service é autoridade para alocações, transportes, conflitos e propostas; Team e Project mantêm seus próprios dados e são consultados por REST.
 - Há persistência de snapshots, exceções, revisões, propostas e log local; há lock PostgreSQL por organização e revalidação de proposta obsoleta.
 - `REALLOCATE` está representado em exceções (`allocation_exceptions`), mas não foi identificado como operação completa de edição de cadeia na proposta. O cenário aceito cobriu replanejamento básico, não uma cadeia longa.
-- Não há contratos identificados para múltiplos rascunhos nomeados, histórico/undo/redo, timeline agregada, comparação de alternativas ou operação de drag/resize.
+- Não há contratos identificados para múltiplos rascunhos nomeados, histórico/undo/redo, comparação de alternativas ou operação de drag/resize; a timeline agregada de leitura foi implementada em `GET /planning/timeline`.
 - A aprovação é local e síncrona; não existe transação distribuída, autenticação definitiva ou garantia de consistência quando Team/Project mudam concorrentemente.
 - A aceitação anterior demonstrou transportes, snapshots, aprovação seletiva, fixados e isolamento; não transforma as lacunas acima em funcionalidades existentes.
 
@@ -136,10 +136,10 @@ As etapas abaixo são uma sequência de planejamento, não autorização de exec
 - **Escopo:** escala mês/semana/trimestre/período customizado, intervalos inclusivos, linhas fixas, rolagem horizontal/vertical, agrupamento de intervalos fracionados e estados visuais.
 - **Dependências:** Etapas 1–3; DD-21/22/23/29; contratos agregados ou composição de consultas existentes.
 - **Arquivos prováveis:** `features/planning/timeline/`, `PlanningPage.jsx`, `components/layout/`.
-- **Contratos:** `GET /planning/allocations`, `/transports`, `/availability`, Team memberships e Projects; avaliar endpoint de consulta agregada antes de criar chamadas repetitivas.
+- **Contratos:** `GET /planning/timeline` para a leitura agregada; demais endpoints de alocações, transportes, disponibilidade e propostas para detalhes/ações. O frontend não deve recompor o agregado com chamadas por recurso.
 - **Aceite/testes:** três visões com os mesmos dados, projetos contínuos/fracionados, transporte, fixados, indisponibilidade, datas e navegação bidirecional.
 - **Riscos/bloqueios:** payload atual pode não conter nomes/localidades suficientes; frontend não pode recalcular conflitos.
-- **Aprovação pendente:** escala default detalhada, filtros e contrato de timeline agregada.
+- **Aprovação pendente:** escala default detalhada e filtros visuais; o contrato REST agregado está definido, testado e documentado.
 
 ### Etapa 5 — Edição de alocações e seleção múltipla
 
@@ -209,7 +209,7 @@ As etapas abaixo são uma sequência de planejamento, não autorização de exec
 
 ## 6. Decisões pendentes antes da implementação
 
-1. Contrato e modelo de timeline agregada nas três visões.
+1. Contrato e modelo de timeline agregada nas três visões — concluído na Etapa 36.4.1 com `GET /planning/timeline`; a implementação visual continua posterior.
 2. Múltiplos rascunhos, autosave, retenção, autoria, recuperação e undo/redo persistente.
 3. Representação de dependências entre alocações, transportes, cancelamentos e exceções.
 4. Escopo real de `REALLOCATE` e replanejamento de cadeias longas.
