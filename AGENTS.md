@@ -7,7 +7,7 @@ TeamFlow is a web platform for planning and allocating whole teams across multip
 The system helps managers:
 
 - Manage teams, projects, schedules and locations.
-- Manage aggregated team composition, skills, qualifications and availability.
+- Manage aggregated team composition, skills, /copyqualifications and availability.
 - Allocate complete teams to projects.
 - Register manual transportation events between locations.
 - Detect scheduling, availability, transportation and qualification conflicts.

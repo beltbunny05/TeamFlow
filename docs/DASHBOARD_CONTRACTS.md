@@ -26,3 +26,9 @@ Os itens da proposta podem ter as operações `CREATE`, `RETAIN`, `CANCEL`, `UPD
 Os períodos múltiplos de projetos fracionáveis são representados por múltiplas alocações do mesmo projeto; a integração visual deve agrupá-las por `projectId`, sem presumir que o intervalo entre elas seja execução. No replanejamento, uma mudança de recurso ou período é representada por `CANCEL` do compromisso flexível anterior e `CREATE` do novo compromisso; compromissos fixados só podem ser `RETAIN`.
 
 As operações de escrita do Planning Service serializam mutações por organização com bloqueio transacional do estado de planejamento. Isso protege o ciclo local contra duas aprovações simultâneas ou uma alocação manual concorrente; não cria atomicidade distribuída com Team Service ou Project Service.
+
+## Validação no cenário de aceitação
+
+Os contratos acima foram consultados no cenário sintético de `docs/ACCEPTANCE_RESULTS.md`. As respostas reais confirmaram consultas de alocações, transportes, disponibilidade e propostas, incluindo estados `DRAFT`, `PARTIALLY_APPROVED`, `PENDING_TRANSPORT`, `CONFIRMED` e conflitos bloqueantes. Os intervalos de projetos fracionados devem ser agrupados por `projectId`, mas nunca somados como um intervalo contínuo.
+
+O dashboard deve diferenciar proposta de planejamento confirmado, representar pendências e projetos parcialmente atendidos, e informar erros `409` de proposta obsoleta ou aprovação repetida. A criação de organização e autenticação definitiva não são contratos disponíveis nesta versão.

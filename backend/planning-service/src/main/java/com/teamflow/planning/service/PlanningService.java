@@ -138,17 +138,35 @@ public class PlanningService {
         long baseRevision = repo.currentRevision(org);
         List<RemoteProject> projectList = projects.list(org).stream().sorted(projectComparator()).toList();
         List<RemoteTeam> teamList = teams.listTeams(org).stream().filter(RemoteTeam::active).sorted(Comparator.comparing(RemoteTeam::identification).thenComparing(RemoteTeam::id)).toList();
-        List<RemoteEmployee> employeeList = teams.listEmployees(org).stream().filter(RemoteEmployee::active)
+        List<RemoteEmployee> allEmployees = teams.listEmployees(org).stream()
                 .sorted(Comparator.comparing(RemoteEmployee::identification).thenComparing(RemoteEmployee::id)).toList();
+        List<RemoteEmployee> employeeList = allEmployees.stream().filter(RemoteEmployee::active).toList();
         ObjectNode compositionSnapshot = mapper.createObjectNode();
         Map<UUID, Set<UUID>> teamMembers = new LinkedHashMap<>();
+        Map<UUID, List<RemoteMembership>> membershipsByTeam = new LinkedHashMap<>();
         for (RemoteTeam team : teamList) {
             ArrayNode members = compositionSnapshot.putArray(team.id().toString());
-            Set<UUID> memberIds = requireTeams().employeesForTeam(org, team.id()).stream().map(RemoteMembership::employeeId)
-                    .collect(Collectors.toCollection(TreeSet::new));
+            List<RemoteMembership> memberships = requireTeams().employeesForTeam(org, team.id());
+            membershipsByTeam.put(team.id(), memberships);
+            List<UUID> orderedMemberIds = memberships.stream().map(RemoteMembership::employeeId).distinct()
+                    .sorted(Comparator.comparing(UUID::toString)).toList();
+            Set<UUID> memberIds = new LinkedHashSet<>(orderedMemberIds);
             teamMembers.put(team.id(), memberIds);
-            memberIds.forEach(id -> members.add(id.toString()));
+            orderedMemberIds.forEach(id -> members.add(id.toString()));
         }
+        Map<UUID, List<RemoteMembership>> membershipsByEmployee = new LinkedHashMap<>();
+        for (RemoteMembership membership : membershipsByTeam.values().stream().flatMap(Collection::stream).toList()) {
+            membershipsByEmployee.computeIfAbsent(membership.employeeId(), ignored -> new ArrayList<>()).add(membership);
+        }
+        for (RemoteEmployee employee : allEmployees) {
+            membershipsByEmployee.computeIfAbsent(employee.id(), id -> requireTeams().teamsForEmployee(org, id));
+        }
+        Map<UUID, List<RemoteUnavailability>> unavailabilityByEmployee = allEmployees.stream()
+                .collect(Collectors.toMap(RemoteEmployee::id, employee -> requireTeams().unavailability(org, employee.id()), (a, b) -> a, LinkedHashMap::new));
+        PlanningContext planningContext = new PlanningContext(
+                teamList.stream().collect(Collectors.toMap(RemoteTeam::id, team -> team, (a, b) -> a, LinkedHashMap::new)),
+                allEmployees.stream().collect(Collectors.toMap(RemoteEmployee::id, employee -> employee, (a, b) -> a, LinkedHashMap::new)),
+                membershipsByTeam, membershipsByEmployee, unavailabilityByEmployee);
         ArrayNode items = mapper.createArrayNode(); ArrayNode unattended = mapper.createArrayNode();
         List<AllocationResponse> existing = repo.allocations(org, null, null, null, null, null).stream().filter(a -> !"CANCELLED".equals(a.status())).toList();
         existing.stream().filter(AllocationResponse::fixed).forEach(a -> items.add(itemNode(new ProposalItem(a.id(), "RETAIN", a.projectId(), a.projectId().toString(), a.resourceType(), a.resourceId(), a.resourceId().toString(), a.startDate(), a.endDate(), true, "FIXED", "Compromisso fixado preservado.", List.of()))));
@@ -160,10 +178,10 @@ public class PlanningService {
             PlanningWindow window = planningWindow(project);
             if (window == null) { unattended.add(unattendedNode(project, "Dados de início, duração ou prazo estão incompletos.", List.of("Completar o cadastro do projeto."))); continue; }
             String locality = locality(project);
-            List<Candidate> selected = selectTeams(org, project, window, locality, teamList, teamMembers, plannedOccupancies, flexibleIds);
+            List<Candidate> selected = selectTeams(org, project, window, locality, teamList, teamMembers, plannedOccupancies, flexibleIds, planningContext);
             boolean individualAlternative = selected.isEmpty();
             if (individualAlternative) {
-                selected = selectIndividuals(org, project, window, locality, employeeList, plannedOccupancies, flexibleIds);
+                selected = selectIndividuals(org, project, window, locality, employeeList, plannedOccupancies, flexibleIds, planningContext);
             }
             if (selected.isEmpty()) {
                 unattended.add(unattendedNode(project, "Nenhuma equipe ou funcionário ativo está disponível sem conflito bloqueante.", List.of("Realocar recursos", "Incluir funcionários", "Revisar duração", "Revisar prazo")));
@@ -180,7 +198,7 @@ public class PlanningService {
                 }
                 plannedOccupancies.add(new Occupancy(candidate.resourceType(), candidate.resourceId(), candidate.members(), candidate.periods()));
                 planned++;
-                addTransportItems(org, project, locality, candidate, items);
+                addTransportItems(org, project, locality, candidate, items, planningContext);
             }
         }
         reconcileFlexibleAllocations(items, existing, projectList);
@@ -256,6 +274,10 @@ public class PlanningService {
     }
 
     private List<ConflictResponse> conflictsExcluding(UUID org, AllocationRequest r, Collection<UUID> excluded) {
+        return conflictsExcluding(org, r, excluded, null);
+    }
+
+    private List<ConflictResponse> conflictsExcluding(UUID org, AllocationRequest r, Collection<UUID> excluded, PlanningContext context) {
         String type = normalizeType(r.resourceType()); validateResource(type); List<ConflictResponse> result = new ArrayList<>();
         for (AllocationResponse a : repo.allocations(org, null, type, r.resourceId(), r.startDate(), r.endDate())) {
             if (!excluded.contains(a.id()) && !"CANCELLED".equals(a.status()) && overlaps(a.startDate(), a.endDate(), r.startDate(), r.endDate())) result.add(conflict("OVERLAPPING_ALLOCATION", "BLOCKING", type, r.resourceId(), r.startDate(), r.endDate(), "O recurso já possui uma alocação sobreposta.", "Escolha outro recurso ou período.", List.of(a.id())));
@@ -266,45 +288,45 @@ public class PlanningService {
             if (t.arrivalDate() == null && !r.endDate().isBefore(t.startDate())) result.add(conflict("TRANSPORT_PENDING", "PLANNING_PENDING", type, r.resourceId(), t.startDate(), r.endDate(), "Há deslocamento sem duração definida.", "Informe a duração e confirme o transporte.", List.of()));
             else if (overlaps(t.startDate(), end, r.startDate(), r.endDate())) result.add(conflict("ALLOCATION_DURING_TRANSPORT", "BLOCKING", type, r.resourceId(), r.startDate(), r.endDate(), "A alocação coincide com o deslocamento ou a chegada do recurso.", "Antecipe ou adie a alocação.", List.of()));
         }
-        if (projects != null && teams != null && "EMPLOYEE".equals(type)) result.addAll(employeeConflicts(org, r, excluded));
-        if (projects != null && teams != null && "TEAM".equals(type)) result.addAll(teamConflicts(org, r, excluded));
+        if (projects != null && teams != null && "EMPLOYEE".equals(type)) result.addAll(employeeConflicts(org, r, excluded, context));
+        if (projects != null && teams != null && "TEAM".equals(type)) result.addAll(teamConflicts(org, r, excluded, context));
         return distinctConflicts(result);
     }
 
-    private List<ConflictResponse> employeeConflicts(UUID org, AllocationRequest r, Collection<UUID> excluded) {
-        List<ConflictResponse> result = new ArrayList<>(); RemoteEmployee employee = requireTeams().getEmployee(org, r.resourceId());
+    private List<ConflictResponse> employeeConflicts(UUID org, AllocationRequest r, Collection<UUID> excluded, PlanningContext context) {
+        List<ConflictResponse> result = new ArrayList<>(); RemoteEmployee employee = employee(org, r.resourceId(), context);
         if (!employee.active()) result.add(conflict("INACTIVE_RESOURCE", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "O funcionário está inativo.", "Ative o funcionário ou selecione outro recurso.", List.of()));
-        for (RemoteUnavailability u : requireTeams().unavailability(org, employee.id())) if (overlaps(u.startDate(), u.endDate(), r.startDate(), r.endDate())) result.add(conflict("EMPLOYEE_UNAVAILABLE", "BLOCKING", "EMPLOYEE", employee.id(), u.startDate(), u.endDate(), "O funcionário possui indisponibilidade cadastrada.", "Escolha outro período ou funcionário.", List.of()));
-        for (RemoteMembership membership : requireTeams().teamsForEmployee(org, employee.id())) {
+        for (RemoteUnavailability u : unavailability(org, employee.id(), context)) if (overlaps(u.startDate(), u.endDate(), r.startDate(), r.endDate())) result.add(conflict("EMPLOYEE_UNAVAILABLE", "BLOCKING", "EMPLOYEE", employee.id(), u.startDate(), u.endDate(), "O funcionário possui indisponibilidade cadastrada.", "Escolha outro período ou funcionário.", List.of()));
+        for (RemoteMembership membership : teamsForEmployee(org, employee.id(), context)) {
             for (AllocationResponse a : repo.allocations(org, null, "TEAM", membership.teamId(), r.startDate(), r.endDate())) if (!"CANCELLED".equals(a.status()) && !excluded.contains(a.id()) && overlaps(a.startDate(), a.endDate(), r.startDate(), r.endDate()) && effectiveMembers(org, a).contains(employee.id())) result.add(conflict("MULTIPLE_TEAM_COMMITMENT", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "O funcionário está comprometido por outra equipe no mesmo período.", "Realocar o funcionário ou ajustar as datas.", List.of(a.id())));
         }
         return result;
     }
 
-    private List<ConflictResponse> teamConflicts(UUID org, AllocationRequest r, Collection<UUID> excluded) {
-        List<ConflictResponse> result = new ArrayList<>(); RemoteTeam team = requireTeams().getTeam(org, r.resourceId());
+    private List<ConflictResponse> teamConflicts(UUID org, AllocationRequest r, Collection<UUID> excluded, PlanningContext context) {
+        List<ConflictResponse> result = new ArrayList<>(); RemoteTeam team = team(org, r.resourceId(), context);
         if (!team.active()) result.add(conflict("INACTIVE_RESOURCE", "BLOCKING", "TEAM", team.id(), r.startDate(), r.endDate(), "A equipe está inativa.", "Ative a equipe ou selecione outra.", List.of()));
-        List<RemoteMembership> memberships = requireTeams().employeesForTeam(org, team.id()); Set<UUID> seen = new HashSet<>();
+        List<RemoteMembership> memberships = employeesForTeam(org, team.id(), context); Set<UUID> seen = new HashSet<>();
         for (RemoteMembership membership : memberships) if (seen.add(membership.employeeId())) {
-            RemoteEmployee employee = requireTeams().getEmployee(org, membership.employeeId());
+            RemoteEmployee employee = employee(org, membership.employeeId(), context);
             if (!employee.active()) result.add(conflict("INACTIVE_RESOURCE", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "A equipe contém funcionário inativo.", "Atualize a composição ou use outra equipe.", List.of()));
-            for (RemoteUnavailability u : requireTeams().unavailability(org, employee.id())) if (overlaps(u.startDate(), u.endDate(), r.startDate(), r.endDate())) result.add(conflict("EMPLOYEE_UNAVAILABLE", "BLOCKING", "EMPLOYEE", employee.id(), u.startDate(), u.endDate(), "Um integrante possui indisponibilidade cadastrada.", "Exclua temporariamente o integrante ou ajuste o período.", List.of()));
+            for (RemoteUnavailability u : unavailability(org, employee.id(), context)) if (overlaps(u.startDate(), u.endDate(), r.startDate(), r.endDate())) result.add(conflict("EMPLOYEE_UNAVAILABLE", "BLOCKING", "EMPLOYEE", employee.id(), u.startDate(), u.endDate(), "Um integrante possui indisponibilidade cadastrada.", "Exclua temporariamente o integrante ou ajuste o período.", List.of()));
             for (TransportResponse transport : requireTeamsTransports(org, employee.id())) {
                 LocalDate end = transport.arrivalDate() == null ? transport.startDate() : transport.arrivalDate();
                 if (transport.arrivalDate() == null && !r.endDate().isBefore(transport.startDate())) result.add(conflict("TRANSPORT_PENDING", "PLANNING_PENDING", "EMPLOYEE", employee.id(), transport.startDate(), r.endDate(), "Um integrante possui deslocamento sem duração definida.", "Informe a duração e confirme o transporte.", List.of()));
                 else if (overlaps(transport.startDate(), end, r.startDate(), r.endDate())) result.add(conflict("ALLOCATION_DURING_TRANSPORT", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "Um integrante está em deslocamento ou chegada durante a alocação.", "Antecipe ou adie a alocação.", List.of()));
             }
-            for (RemoteMembership other : requireTeams().teamsForEmployee(org, employee.id())) for (AllocationResponse a : repo.allocations(org, null, "TEAM", other.teamId(), r.startDate(), r.endDate())) if (!excluded.contains(a.id()) && !"CANCELLED".equals(a.status()) && !a.resourceId().equals(team.id()) && overlaps(a.startDate(), a.endDate(), r.startDate(), r.endDate()) && effectiveMembers(org, a).contains(employee.id())) result.add(conflict("MULTIPLE_TEAM_COMMITMENT", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "Um integrante está comprometido por outra equipe.", "Realocar o integrante ou ajustar as datas.", List.of(a.id())));
+            for (RemoteMembership other : teamsForEmployee(org, employee.id(), context)) for (AllocationResponse a : repo.allocations(org, null, "TEAM", other.teamId(), r.startDate(), r.endDate())) if (!excluded.contains(a.id()) && !"CANCELLED".equals(a.status()) && !a.resourceId().equals(team.id()) && overlaps(a.startDate(), a.endDate(), r.startDate(), r.endDate()) && effectiveMembers(org, a).contains(employee.id())) result.add(conflict("MULTIPLE_TEAM_COMMITMENT", "BLOCKING", "EMPLOYEE", employee.id(), r.startDate(), r.endDate(), "Um integrante está comprometido por outra equipe.", "Realocar o integrante ou ajustar as datas.", List.of(a.id())));
         }
         return result;
     }
 
-    private List<Candidate> selectTeams(UUID org, RemoteProject project, PlanningWindow window, String locality, List<RemoteTeam> candidates, Map<UUID, Set<UUID>> teamMembers, List<Occupancy> occupancies, Collection<UUID> excluded) {
+    private List<Candidate> selectTeams(UUID org, RemoteProject project, PlanningWindow window, String locality, List<RemoteTeam> candidates, Map<UUID, Set<UUID>> teamMembers, List<Occupancy> occupancies, Collection<UUID> excluded, PlanningContext context) {
         int desired = project.desiredPeople() == null ? 0 : project.desiredPeople(); List<Candidate> selected = new ArrayList<>(); Set<UUID> employeeIds = new HashSet<>();
         for (RemoteTeam team : candidates) {
             if (!selected.isEmpty() && desired == 0) break;
             Set<UUID> members = teamMembers.getOrDefault(team.id(), Set.of()); Set<UUID> newMembers = members.stream().filter(employeeIds::add).collect(Collectors.toSet());
-            List<Period> periods = feasiblePeriods(org, project, window, "TEAM", team.id(), members, occupancies, excluded);
+            List<Period> periods = feasiblePeriods(org, project, window, "TEAM", team.id(), members, occupancies, excluded, context);
             if (members.isEmpty() || newMembers.isEmpty() || periods.isEmpty()) continue;
             selected.add(new Candidate("TEAM", team.id(), team.identification(), members, periods, false));
             if (desired > 0 && employeeIds.size() >= desired) break;
@@ -312,10 +334,10 @@ public class PlanningService {
         return selected;
     }
 
-    private List<Candidate> selectIndividuals(UUID org, RemoteProject project, PlanningWindow window, String locality, List<RemoteEmployee> candidates, List<Occupancy> occupancies, Collection<UUID> excluded) {
+    private List<Candidate> selectIndividuals(UUID org, RemoteProject project, PlanningWindow window, String locality, List<RemoteEmployee> candidates, List<Occupancy> occupancies, Collection<UUID> excluded, PlanningContext context) {
         int desired = project.desiredPeople() == null ? 1 : project.desiredPeople(); List<Candidate> selected = new ArrayList<>();
         for (RemoteEmployee employee : candidates) {
-            Set<UUID> members = Set.of(employee.id()); List<Period> periods = feasiblePeriods(org, project, window, "EMPLOYEE", employee.id(), members, occupancies, excluded);
+            Set<UUID> members = Set.of(employee.id()); List<Period> periods = feasiblePeriods(org, project, window, "EMPLOYEE", employee.id(), members, occupancies, excluded, context);
             if (periods.isEmpty()) continue;
             selected.add(new Candidate("EMPLOYEE", employee.id(), employee.identification(), members, periods, true));
             if (selected.size() >= desired) break;
@@ -323,12 +345,12 @@ public class PlanningService {
         return selected;
     }
 
-    private List<Period> feasiblePeriods(UUID org, RemoteProject project, PlanningWindow window, String resourceType, UUID resourceId, Set<UUID> members, List<Occupancy> occupancies, Collection<UUID> excluded) {
+    private List<Period> feasiblePeriods(UUID org, RemoteProject project, PlanningWindow window, String resourceType, UUID resourceId, Set<UUID> members, List<Occupancy> occupancies, Collection<UUID> excluded, PlanningContext context) {
         List<LocalDate> available = new ArrayList<>();
         for (LocalDate day = window.start(); !day.isAfter(window.end()); day = day.plusDays(1)) {
             LocalDate candidateDay = day;
             AllocationRequest request = new AllocationRequest(project.id(), resourceType, resourceId, day, day, false);
-            boolean blocked = conflictsExcluding(org, request, excluded).stream().anyMatch(c -> "BLOCKING".equals(c.severity())) || occupancies.stream().anyMatch(o -> o.overlaps(resourceType, resourceId, members, candidateDay));
+            boolean blocked = conflictsExcluding(org, request, excluded, context).stream().anyMatch(c -> "BLOCKING".equals(c.severity()) || "PLANNING_PENDING".equals(c.severity())) || occupancies.stream().anyMatch(o -> o.overlaps(resourceType, resourceId, members, candidateDay));
             if (!blocked) available.add(day);
         }
         if (project.continuousExecution()) {
@@ -351,9 +373,9 @@ public class PlanningService {
         return result;
     }
 
-    private void addTransportItems(UUID org, RemoteProject project, String locality, Candidate candidate, ArrayNode items) {
+    private void addTransportItems(UUID org, RemoteProject project, String locality, Candidate candidate, ArrayNode items, PlanningContext context) {
         if (locality == null || candidate.periods().isEmpty()) return;
-        String origin = candidate.individual() ? teams.getEmployee(org, candidate.resourceId()).initialLocation() : teams.getTeam(org, candidate.resourceId()).initialLocation();
+        String origin = candidate.individual() ? employee(org, candidate.resourceId(), context).initialLocation() : team(org, candidate.resourceId(), context).initialLocation();
         if (origin == null || origin.isBlank()) origin = requireTeams().organizationLocation(org).baseLocation();
         if (origin != null && !origin.equalsIgnoreCase(locality)) {
             for (Period period : candidate.periods()) {
@@ -427,6 +449,25 @@ public class PlanningService {
     }
     private List<TransportResponse> requireTeamsTransports(UUID org, UUID employeeId) {
         return repo.transports(org).stream().filter(t -> "EMPLOYEE".equals(t.resourceType()) && employeeId.equals(t.resourceId()) && !"CANCELLED".equals(t.status())).toList();
+    }
+    private RemoteEmployee employee(UUID org, UUID id, PlanningContext context) {
+        if (context == null) return requireTeams().getEmployee(org, id);
+        RemoteEmployee employee = context.employeesById().get(id);
+        return employee == null ? requireTeams().getEmployee(org, id) : employee;
+    }
+    private RemoteTeam team(UUID org, UUID id, PlanningContext context) {
+        if (context == null) return requireTeams().getTeam(org, id);
+        RemoteTeam team = context.teamsById().get(id);
+        return team == null ? requireTeams().getTeam(org, id) : team;
+    }
+    private List<RemoteMembership> employeesForTeam(UUID org, UUID id, PlanningContext context) {
+        return context == null ? requireTeams().employeesForTeam(org, id) : context.membershipsByTeam().getOrDefault(id, List.of());
+    }
+    private List<RemoteMembership> teamsForEmployee(UUID org, UUID id, PlanningContext context) {
+        return context == null ? requireTeams().teamsForEmployee(org, id) : context.membershipsByEmployee().getOrDefault(id, List.of());
+    }
+    private List<RemoteUnavailability> unavailability(UUID org, UUID id, PlanningContext context) {
+        return context == null ? requireTeams().unavailability(org, id) : context.unavailabilityByEmployee().getOrDefault(id, List.of());
     }
     private void validateResourceReference(UUID org, String type, UUID id) { if ("TEAM".equals(normalizeType(type))) { if (!requireTeams().getTeam(org, id).active()) throw new IllegalArgumentException("Inactive team cannot be allocated"); } else { if (!requireTeams().getEmployee(org, id).active()) throw new IllegalArgumentException("Inactive employee cannot be allocated"); } }
     private void ensureNoBlocking(List<ConflictResponse> conflicts) { if (conflicts.stream().anyMatch(c -> "BLOCKING".equals(c.severity()))) throw new IllegalArgumentException(conflicts.stream().filter(c -> "BLOCKING".equals(c.severity())).map(ConflictResponse::description).distinct().collect(Collectors.joining(" "))); }
@@ -506,6 +547,10 @@ public class PlanningService {
     private record Period(LocalDate start, LocalDate end) {}
     private record PlanningWindow(LocalDate start, LocalDate end, int duration) {}
     private record Candidate(String resourceType, UUID resourceId, String identification, Set<UUID> members, List<Period> periods, boolean individual) {}
+    private record PlanningContext(Map<UUID, RemoteTeam> teamsById, Map<UUID, RemoteEmployee> employeesById,
+                                   Map<UUID, List<RemoteMembership>> membershipsByTeam,
+                                   Map<UUID, List<RemoteMembership>> membershipsByEmployee,
+                                   Map<UUID, List<RemoteUnavailability>> unavailabilityByEmployee) {}
     private record Occupancy(String resourceType, UUID resourceId, Set<UUID> members, List<Period> periods) {
         private boolean overlaps(String type, UUID id, Set<UUID> candidateMembers, LocalDate day) {
             return (resourceType.equals(type) && resourceId.equals(id) || !Collections.disjoint(members, candidateMembers))

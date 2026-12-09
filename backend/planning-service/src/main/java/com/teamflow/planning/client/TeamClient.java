@@ -124,9 +124,10 @@ public class TeamClient {
 
     public List<RemoteUnavailability> unavailability(UUID organizationId, UUID employeeId) {
         try {
-            return client.get().uri("/employees/{employeeId}/unavailability", employeeId)
+            List<RemoteUnavailability> values = client.get().uri("/employees/{employeeId}/unavailability", employeeId)
                     .header("X-Organization-Id", organizationId.toString()).retrieve()
                     .body(new ParameterizedTypeReference<List<RemoteUnavailability>>() {});
+            return values == null ? List.of() : values;
         } catch (RestClientException exception) {
             throw dependency("Team Service is unavailable", exception);
         }

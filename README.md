@@ -67,6 +67,7 @@ O comando `down -v` remove somente o volume nomeado do ambiente local e deve ser
 - [Requirements](docs/REQUIREMENTS.md)
 - [Business Rules](docs/BUSINESS_RULES.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Testing](docs/TESTING.md)
 
 ## Núcleo operacional disponível
 

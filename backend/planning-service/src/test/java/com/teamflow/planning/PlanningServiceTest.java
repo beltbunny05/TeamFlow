@@ -135,6 +135,20 @@ class PlanningServiceTest {
     }
 
     @Test
+    void compositionSnapshotUsesSameStableOrderAsApprovalRevalidation() {
+        UUID first = UUID.fromString("93dbdc73-2469-4516-922b-b706081e8ba1");
+        UUID second = UUID.fromString("36d12e0f-47fe-46f7-b608-d6beb70104a7");
+        UUID team = UUID.randomUUID();
+        RemoteProject project = project("ordered snapshot", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 1), 1, true, null);
+        PlanningService planning = integratedWithMembers(project, team, List.of(first, second), List.of());
+
+        ProposalResponse proposal = planning.generateProposal(organization);
+
+        assertThat(proposal.payload().path("teamCompositionSnapshot").path(team.toString()).toString())
+                .containsSubsequence(second.toString(), first.toString());
+    }
+
+    @Test
     void proposalGenerationIsDeterministicAndDeadlineWinsBeforePriority() {
         UUID employee = UUID.randomUUID();
         UUID team = UUID.randomUUID();
@@ -334,6 +348,26 @@ class PlanningServiceTest {
         when(teamClient.getEmployee(organization, employee)).thenReturn(new RemoteEmployee(employee, organization, "employee", "role", true, "City"));
         when(teamClient.unavailability(organization, employee)).thenReturn(unavailable);
         when(teamClient.teamsForEmployee(organization, employee)).thenReturn(teamIds.stream().map(id -> new RemoteMembership(id, employee, "role")).toList());
+        stubRepository();
+        return new PlanningService(repository, objectMapper(), projectClient, teamClient);
+    }
+
+    private PlanningService integratedWithMembers(RemoteProject project, UUID team, List<UUID> employeeIds, List<RemoteUnavailability> unavailable) {
+        ProjectClient projectClient = mock(ProjectClient.class); TeamClient teamClient = mock(TeamClient.class);
+        when(projectClient.list(organization)).thenReturn(List.of(project));
+        when(projectClient.get(eq(organization), any())).thenReturn(project);
+        RemoteTeam remoteTeam = new RemoteTeam(team, organization, "ordered-team", employeeIds.size(), "ACTIVE", "City");
+        when(teamClient.listTeams(organization)).thenReturn(List.of(remoteTeam));
+        when(teamClient.listEmployees(organization)).thenReturn(employeeIds.stream()
+                .map(id -> new RemoteEmployee(id, organization, id.toString(), "role", true, "City")).toList());
+        when(teamClient.employeesForTeam(organization, team)).thenReturn(employeeIds.stream()
+                .map(id -> new RemoteMembership(team, id, "role")).toList());
+        when(teamClient.getTeam(organization, team)).thenReturn(remoteTeam);
+        for (UUID employeeId : employeeIds) {
+            when(teamClient.getEmployee(organization, employeeId)).thenReturn(new RemoteEmployee(employeeId, organization, employeeId.toString(), "role", true, "City"));
+            when(teamClient.unavailability(organization, employeeId)).thenReturn(unavailable);
+            when(teamClient.teamsForEmployee(organization, employeeId)).thenReturn(List.of(new RemoteMembership(team, employeeId, "role")));
+        }
         stubRepository();
         return new PlanningService(repository, objectMapper(), projectClient, teamClient);
     }

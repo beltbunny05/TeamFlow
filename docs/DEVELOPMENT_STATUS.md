@@ -342,3 +342,26 @@ Implementado nesta etapa:
 - Aprovação parcial encerra a proposta como `PARTIALLY_APPROVED`; os itens não selecionados não são aplicados e o projeto não é apresentado como plenamente concluído.
 - Alteração de duração do projeto continua sendo decisão manual do gestor e é representada na proposta por revisão dos intervalos; o Planning Service não altera diretamente o Project Service.
 - O dia de chegada segue a regra operacional já implementada: chegada é incluída no intervalo indisponível. A política definitiva de disponibilidade no dia de chegada continua registrada como pendência de negócio.
+
+## 21. Testes, integração e desempenho — 2026-11-26
+
+### Concluído
+
+- 24 testes do Planning Service aprovados: 18 unitários/comportamentais, 4 de integração PostgreSQL/Flyway, 1 de benchmark e 1 de health;
+- 5 testes do Team Service, 5 do Project Service e 1 do Identity Service aprovados;
+- integração real do Planning Service com PostgreSQL, incluindo isolamento, snapshots, transportes, rollback e lock por organização;
+- benchmark técnico com carregamento antecipado dos dados remotos por geração, reduzindo consultas repetidas dentro dos loops;
+- matriz RN-DEC-01 a RN-DEC-20 e comandos reproduzíveis centralizados em `docs/TESTING.md`;
+- build Docker, build React, Compose, health checks e smoke REST foram executados após a reconstrução das imagens desta etapa.
+
+### Limitações registradas
+
+O Testcontainers exige `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` quando o Maven é executado no container. Não há teste automatizado com servidor remoto controlado para timeout, nem transação distribuída entre microsserviços. O lock PostgreSQL não cobre mudanças concorrentes que ocorram dentro dos serviços remotos. A Etapa 4 e o dashboard permanecem fora do escopo.
+
+## 22. Aceitação operacional — 2026-12-09
+
+O cenário sintético da Etapa 4 foi executado com PostgreSQL real e REST: 40 funcionários, 8 equipes, 12 projetos iniciais, um projeto urgente, quatro cidades, compromissos fixados/flexíveis, indisponibilidades, exceções temporárias, propostas obsoletas, aprovação seletiva e isolamento organizacional. O resultado foi **PASS**; as evidências e métricas estão em `docs/ACCEPTANCE_RESULTS.md`.
+
+Foi corrigida uma falsa obsolescência causada por ordenações diferentes dos UUIDs no snapshot de composição e na revalidação. O teste de regressão foi adicionado ao Planning Service. A aceitação confirmou bloqueio de transporte indefinido, preservação de snapshots/fixados, ausência de confirmação duplicada, separação entre execução e transporte e indicação explícita de aprovação parcial.
+
+O núcleo está **APTO para iniciar o dashboard**. Permanecem limitações não críticas: autenticação e criação de organização ainda temporárias, ausência de transação distribuída, cadeia completa de transportes longos e fluxo completo de REALLOCATE ainda parciais, e testes Testcontainers no runner Maven bloqueados por ausência de `/var/run/docker.sock`. Nenhuma interface de dashboard foi iniciada.

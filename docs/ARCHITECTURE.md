@@ -140,3 +140,17 @@ O ciclo de vida de propostas também representa replanejamento: compromissos fle
 As mutações do Planning Service adquirem `SELECT ... FOR UPDATE` na linha de estado da organização. Assim, criação, edição, cancelamento, transporte, geração e aprovação não avançam simultaneamente dentro da mesma organização. A revisão-base da proposta e a revalidação final complementam o lock. Essa garantia é local ao Planning Service; chamadas REST a Team Service e Project Service não participam de uma transação distribuída e falhas remotas podem impedir a aprovação antes da confirmação local.
 
 Os critérios de qualidade usados pela heurística são, nesta ordem: cumprir prazos, respeitar prioridade quando houver empate de prazo, antecipar a execução dentro da janela, reduzir ociosidade por seleção dos primeiros dias viáveis e evitar deslocamentos desnecessários. Trata-se de uma heurística gulosa determinística do MVP, não de uma garantia de ótimo global. A complexidade prática é `O(P × (R + E) × D × C)`.
+
+## 10. Validação técnica e desempenho — 2026-11-26
+
+Os testes de integração usam PostgreSQL real em containers descartáveis e validam as quatro migrações do Planning Service, isolamento, snapshots, transportes, rollback e lock transacional por organização. A execução reproduzível e os resultados estão em `docs/TESTING.md`.
+
+Durante uma geração, o Planning Service carrega projetos, equipes, funcionários, memberships e indisponibilidades uma vez e reutiliza esses dados nos loops de candidatos. No benchmark sintético com 10, 20 e 40 projetos, a média observada caiu de 102/245/459 ms para 38/59/140 ms; no volume 40, as chamadas de Team caíram de 102.710 para 410. São medições indicativas, sem meta de desempenho aprovada.
+
+O lock de organização usa PostgreSQL e protege instâncias que compartilham o mesmo banco. Não existe transação distribuída com Team Service ou Project Service; falhas remotas são tratadas como erro e a aprovação revalida os dados, mas não há rollback distribuído.
+
+## 11. Evidência de aceitação operacional — 2026-12-09
+
+O cenário descartável `teamflow-acceptance` validou a arquitetura integrada com PostgreSQL, REST e quatro serviços, sem acesso direto do Planning aos bancos remotos. O Planning mantém a transação local e o lock por organização; referências remotas são consultadas com `X-Organization-Id`, timeouts e tratamento explícito de indisponibilidade. A aceitação não demonstra atomicidade distribuída: alterações em Team ou Project podem exigir reconciliação manual se uma comunicação falhar.
+
+O resultado detalhado, incluindo invariantes, métricas e limitações, está em `docs/ACCEPTANCE_RESULTS.md`. O dashboard deve consumir os contratos documentados, sem duplicar a heurística ou inferir execução entre intervalos fracionados.
