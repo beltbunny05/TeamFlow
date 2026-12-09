@@ -1,0 +1,5 @@
+import { useEffect, useState } from 'react'
+
+export function ToastContainer({ toasts, onDismiss }) { return <div className="ui-toast-container" aria-live="polite" aria-atomic="false">{toasts.map((toast) => <div key={toast.id} className={`ui-toast ui-toast-${toast.tone || 'success'}`} role={toast.tone === 'error' ? 'alert' : 'status'}><span>{toast.message}</span><button type="button" onClick={() => onDismiss(toast.id)} aria-label="Fechar aviso">Fechar</button></div>)}</div> }
+
+export function useToast(timeout = 4000) { const [toasts, setToasts] = useState([]); const dismiss = (id) => setToasts((current) => current.filter((toast) => toast.id !== id)); const show = (message, tone = 'success') => { const id = `${Date.now()}-${Math.random()}`; setToasts((current) => [...current, { id, message, tone }]); return id }; useEffect(() => { if (!toasts.length) return undefined; const timers = toasts.map((toast) => window.setTimeout(() => dismiss(toast.id), timeout)); return () => timers.forEach(window.clearTimeout) }, [toasts, timeout]); return { toasts, show, dismiss } }

@@ -1,0 +1,119 @@
+:root {
+  /* Tokens institucionais aprovados pelo Design System. */
+  --color-primary: #081b42;
+  --color-accent: #bdf500;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f5f6f8;
+  --color-border: #dce0e6;
+  --color-conflict: #d62f3f;
+
+  /* Tokens semânticos complementares: valores técnicos a validar em protótipo. */
+  --color-text-primary: var(--color-primary);
+  --color-text-secondary: #536078;
+  --color-text-inverse: #ffffff;
+  --color-focus: #1f5eff;
+  --color-success: #176b45;
+  --color-warning: #8a5a00;
+  --color-info: #2458a6;
+  --color-unavailable: #6b7280;
+  --color-accent-soft: #efffc2;
+  --color-accent-hover: #a6d900;
+  --color-conflict-soft: #fff0f1;
+  --color-scrim: rgb(8 27 66 / 24%);
+
+  /* DS-34.10.1: estados preparados para conflitos da timeline. */
+  --conflict-background: var(--color-conflict);
+  --conflict-text: #ffffff;
+  --conflict-border: var(--color-conflict);
+  --conflict-hover-background: #ffffff;
+  --conflict-hover-text: var(--color-conflict);
+  --conflict-shadow: 0 4px 8px rgb(0 0 0 / 5%);
+  --conflict-overlap-offset: -4px;
+
+  /* Cores operacionais propostas; a atribuição estável será fechada com a timeline. */
+  --project-blue-surface: #d6e2fa;
+  --project-blue-rail: #244bc5;
+  --project-turquoise-surface: #c5e7e6;
+  --project-turquoise-rail: #008a91;
+  --project-violet-surface: #e0d7f4;
+  --project-violet-rail: #7048bd;
+  --project-amber-surface: #f0dfbc;
+  --project-amber-rail: #c27616;
+  --project-green-surface: #d2e8d0;
+  --project-green-rail: #357b48;
+  --project-slate-surface: #ced9eb;
+  --project-slate-rail: #4566a3;
+  --project-magenta-surface: #ecd3e6;
+  --project-magenta-rail: #a84c91;
+  --project-teal-surface: #cce0e9;
+  --project-teal-rail: #497c95;
+
+  /* Tipografia local empacotada pelo frontend. */
+  --font-heading: "Chakra Petch", "Arial Narrow", sans-serif;
+  --font-ui: "Geist", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-size-xs: 0.6875rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-md: 0.9375rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.75rem;
+  --font-size-display: clamp(2rem, 4vw, 3.5rem);
+  --line-height-tight: 1.05;
+  --line-height-normal: 1.45;
+  --line-height-relaxed: 1.6;
+  --line-height-data: 1.3;
+
+  /* Escala de espaçamento em múltiplos de 4 px. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  --border-width-thin: 1px;
+  --border-width-strong: 2px;
+  --border-width-rail: 3px;
+  --radius-none: 0;
+  --elevation-functional: 0 4px 8px rgb(0 0 0 / 5%);
+
+  --layer-base: 0;
+  --layer-content: 1;
+  --layer-sticky: 2;
+  --layer-scrim: 3;
+  --layer-sidebar: 4;
+  --layer-popover: 5;
+  --layer-modal: 6;
+  --layer-conflict: 7;
+
+  --density-balanced-row: 44px;
+  --density-compact-row: 30px;
+  --density-spacious-row: 60px;
+  --density-balanced-padding-y: 8px;
+  --density-compact-padding-y: 0;
+  --density-spacious-padding-y: 12px;
+  --density-timeline-bar-compact: 30px;
+  --density-timeline-bar-balanced: 28px;
+  --density-timeline-bar-spacious: 36px;
+
+  --motion-hover: 140ms;
+  --motion-selection: 160ms;
+  --motion-popover: 200ms;
+  --motion-conflict: 200ms;
+  --motion-reorganize: 220ms;
+  --motion-panel: 240ms;
+  --motion-modal: 240ms;
+  --motion-ease: ease-out; /* curva ainda sujeita a validação */
+  --motion-drag: 0ms;
+
+  --sidebar-expanded-width: 224px;
+  --sidebar-compact-width: 56px;
+  --content-max-width: 1240px;
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-focus) 28%, transparent);
+}

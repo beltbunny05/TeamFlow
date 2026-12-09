@@ -137,3 +137,47 @@ Adaptar à estrutura real antes de criar pastas. Referência: `src/styles/{token
 - Testar contraste e estados de foco, navegação por teclado, alternativa ao arraste, movimento reduzido, toasts, modais e scroll em desktop/notebook.
 - Validar distinção proposta/confirmado e cores operacionais, tokens semânticos adicionais, tipografia em tamanhos reais, breakpoints e comportamento contextual de sidebar. Nenhum logo definitivo foi aprovado.
 - Documentar valores ainda propostos e decisões técnicas antes de implementar. Nenhuma afirmação de conformidade ou aprovação de testes sem evidência.
+
+## 15. Fundação implementada — Etapa 36.1
+
+Implementada a fundação visual centralizada, sem iniciar timeline, nova sidebar, componentes completos ou reformulação das páginas:
+
+- `frontend/src/styles/tokens.css` concentra cores institucionais, semânticas, operacionais propostas, tipografia, pesos, tamanhos, line-heights, espaçamentos de 4 px, bordas, elevação funcional, camadas, densidades, movimento e dimensões estruturais;
+- `frontend/src/styles/reset.css` concentra box sizing, reset mínimo, elementos de formulário, imagens e comportamento básico de botões;
+- `frontend/src/styles/globals.css` concentra tipografia base, foco visível, seleção e `prefers-reduced-motion`;
+- `frontend/src/styles.css` importa a fundação e deixou de usar a paleta anterior, fontes editoriais, bordas arredondadas e sombras decorativas. As páginas existentes foram apenas compatibilizadas com os tokens;
+- `main.jsx` carrega localmente pesos aprovados de Chakra Petch, Geist e Geist Mono;
+- `App.jsx` usa `IconMenu2` de `@tabler/icons-react` no controle já existente, sem criar uma nova navegação.
+
+As fontes são distribuídas pelos pacotes Fontsource sob OFL-1.1 e os ícones sob MIT. O build Vite comprovou que os arquivos WOFF/WOFF2 são empacotados em `dist/assets`; não há dependência de CDN. A biblioteca de ícones foi adicionada como dependência individual, sem biblioteca de componentes completa.
+
+Os valores institucionais aprovados foram mantidos. Tokens complementares como foco, sucesso, alerta, indisponibilidade, hover do accent e curva de easing estão explicitamente marcados como técnicos/propostos e ainda dependem de validação visual. A razão de contraste calculada para combinações verificadas foi: navy/accent 13,02:1, branco/navy 16,86:1, branco/conflito 4,84:1 e texto secundário/superfície 6,34:1. Isso atende AA nas combinações avaliadas; não constitui auditoria WCAG completa.
+
+Limitações desta etapa: não foi criada página de demonstração, não foram implementados os componentes de DS-34.8, não houve validação visual em navegador automatizado disponível no ambiente e não foram alterados contratos ou backend. A experiência mobile existente permanece no código legado; a decisão de mobile fora do MVP será tratada na etapa de workspace, não reinterpretada nesta fundação.
+
+## 16. Workspace e navegação — Etapa 36.2
+
+A estrutura global foi implementada em `frontend/src/App.jsx` e `frontend/src/styles.css`, preservando as páginas e chamadas existentes:
+
+- sidebar Electric Navy, reta, com 224 px expandida e 56 px compacta;
+- preferência persistida em `localStorage` pela chave `teamflow.sidebar.mode`, iniciando expandida quando ausente;
+- alternância acessível por teclado, `aria-current="page"`, `aria-pressed`, nomes preservados no DOM e `title` no modo compacto;
+- módulos existentes preservados: Planejamento, Projetos, Equipes e Funcionários; Configurações permanece explicitamente desabilitada como pendência, sem simular uma página inexistente;
+- cabeçalho contextual, ferramentas de contexto e conteúdo dentro de um workspace único, sem estado de navegação totalmente oculto e sem menu hambúrguer;
+- navegação hash-based preservada (`#planning`, `#projects`, `#teams`, `#employees`), incluindo recuperação após recarregamento suportada pela arquitetura atual.
+
+A precedência implementada é: preferência manual persistida controla o modo da sidebar; a viewport adapta o conteúdo e os agrupamentos disponíveis, mas não sobrescreve essa preferência nem cria uma experiência mobile dedicada. As larguras abaixo de 768 px permanecem fora do MVP operacional, com comportamento desktop previsível e rolagem do conteúdo quando necessário.
+
+Os imports de Fontsource foram reduzidos aos subsets `latin` e `latin-ext` dos pesos usados, preservando caracteres do português. O build de produção passou a empacotar 28 arquivos de fonte, contra 55 arquivos observados na fundação anterior. A verificação de carregamento efetivo em navegador não pôde ser executada porque não há binário de navegador disponível neste ambiente; o build e as requisições locais do Vite confirmam apenas o empacotamento, não a renderização no browser.
+
+Foi adicionada infraestrutura mínima de Vitest, jsdom e React Testing Library. Os quatro testes do workspace foram aprovados. O `npm audit --omit=dev --audit-level=high` permanece limpo. O audit completo ainda reporta vulnerabilidades altas no Vite 7.1.12 de desenvolvimento; a correção disponível exige `vite@7.3.8`, fora da faixa atualmente declarada, e não foi aplicada sem aprovação para atualização incompatível.
+
+## 17. Componentes reutilizáveis — Etapa 36.3
+
+Foi criada a biblioteca interna em `frontend/src/components/ui/`, com `Button`, `IconButton`, campos nativos agrupados por `FormField`, `Table`, estados de carregamento/erro/vazio, `Pagination`, `Tooltip`, `Popover`, `Modal`, `ConfirmDialog`, `ToastContainer` e `useToast`. As APIs são compostas por props explícitas e atributos HTML, sem estado global ou regras de negócio nos componentes.
+
+Os componentes utilizam somente tokens existentes, mantêm geometria reta, sombra funcional de 5%, transições individuais e `prefers-reduced-motion`. O `Modal` contém Tab, fecha por Escape e restaura foco; o `Popover` fecha por Escape/clique externo sem conter foco; campos relacionam label, descrição e erro.
+
+`PageHeader`, `FormActions`, `Feedback`, a tabela de equipes, os campos de funcionários e as ações de aprovação do planejamento foram integrados gradualmente. As tabelas específicas de projetos, funcionários e planejamento não foram generalizadas artificialmente.
+
+O Vite foi atualizado de 7.1.12 para 7.3.8 dentro da major 7. O advisory anterior cobria a série 7.0.0–7.3.6; a atualização foi compatível com Node 24, `@vitejs/plugin-react` 5 e Vitest 5.1.2. Após a atualização, `npm audit --audit-level=high` e o audit de produção retornaram 0 vulnerabilidades.

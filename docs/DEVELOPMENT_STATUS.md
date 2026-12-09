@@ -365,3 +365,62 @@ O cenário sintético da Etapa 4 foi executado com PostgreSQL real e REST: 40 fu
 Foi corrigida uma falsa obsolescência causada por ordenações diferentes dos UUIDs no snapshot de composição e na revalidação. O teste de regressão foi adicionado ao Planning Service. A aceitação confirmou bloqueio de transporte indefinido, preservação de snapshots/fixados, ausência de confirmação duplicada, separação entre execução e transporte e indicação explícita de aprovação parcial.
 
 O núcleo está **APTO para iniciar o dashboard**. Permanecem limitações não críticas: autenticação e criação de organização ainda temporárias, ausência de transação distribuída, cadeia completa de transportes longos e fluxo completo de REALLOCATE ainda parciais, e testes Testcontainers no runner Maven bloqueados por ausência de `/var/run/docker.sock`. Nenhuma interface de dashboard foi iniciada.
+
+## 23. Fundação do Design System — 2026-12-09
+
+Implementada somente a Etapa 36.1 no frontend:
+
+- tokens centralizados em `frontend/src/styles/tokens.css`;
+- reset e estilos globais em `frontend/src/styles/reset.css` e `frontend/src/styles/globals.css`;
+- compatibilização de `frontend/src/styles.css` com Titanium Workspace/Electric Navy, geometria reta, foco visível, movimento reduzido e sombras funcionais;
+- carregamento local de Chakra Petch, Geist e Geist Mono por Fontsource;
+- integração de `IconMenu2` por `@tabler/icons-react` no controle de menu existente.
+
+Dependências adicionadas: `@fontsource/chakra-petch`, `@fontsource/geist`, `@fontsource/geist-mono` (OFL-1.1) e `@tabler/icons-react` (MIT). O Vite empacotou fontes locais em `dist/assets`, confirmando que a aplicação não depende de CDN.
+
+Verificações: `npm run build` aprovado; contraste calculado para combinações institucionais e semânticas aprovado nas combinações avaliadas; inspeção estática confirmou ausência de `transition: all`, bordas tracejadas e fontes editoriais no CSS central. Não há testes frontend existentes nem validação automatizada em navegador disponível nesta etapa.
+
+`npm audit --omit=dev --audit-level=high` não encontrou vulnerabilidades nas dependências de execução. `npm audit --audit-level=high` reporta uma vulnerabilidade alta na versão de desenvolvimento do Vite; a correção sugerida exige atualizar fora da faixa declarada e não foi aplicada nesta etapa.
+
+Não foram iniciadas timeline, nova sidebar, componentes completos, alterações backend, migrations ou contratos. A Etapa 36.2 permanece aguardando autorização.
+
+## 24. Workspace e navegação — Etapa 36.2 — 2026-12-09
+
+Implementada a estrutura global do workspace no frontend, sem iniciar timeline ou planejamento avançado:
+
+- `App.jsx` passou a fornecer sidebar, área principal, cabeçalho contextual, ferramentas de contexto e conteúdo reutilizados pelas páginas existentes;
+- sidebar reta em Electric Navy com estados expandido/compacto, 224/56 px, preferência persistida em `teamflow.sidebar.mode`, foco visível, navegação por teclado e identificação acessível da seção ativa;
+- rotas hash-based existentes preservadas para Planejamento, Projetos, Equipes e Funcionários; Configurações permanece desabilitada e identificada como pendência;
+- layout preparado para rolagem independente e tabelas largas, sem sidebar totalmente oculta, navegação mobile ou alteração de contratos REST;
+- imports de Fontsource otimizados para `latin` e `latin-ext`, mantendo os pesos utilizados e caracteres do português. O build passou de 55 arquivos de fonte observados anteriormente para 28 arquivos WOFF/WOFF2.
+
+### Verificações
+
+- `npm test -- --run`: 1 arquivo, 4 testes, 4 aprovados;
+- `npm run build`: aprovado com Vite 7.1.12;
+- `npm audit --omit=dev --audit-level=high`: 0 vulnerabilidades;
+- `npm audit --audit-level=high`: 1 vulnerabilidade alta no Vite de desenvolvimento, com correção disponível fora da faixa declarada; não foi executado `npm audit fix --force`;
+- `git diff --check`: aprovado;
+- contraste institucional já verificado na Etapa 36.1 nas combinações documentadas;
+- não há Chromium, Chromium Browser ou Google Chrome disponível no ambiente, portanto `document.fonts`, inspeção de fonte renderizada, requisições de rede em navegador e validação visual real nas resoluções 1920×1080, 1440×900, 1366×768 e 1024×768 não foram declarados como executados. O build e o smoke HTTP local são evidências de empacotamento/serviço, não substituem essa validação.
+
+Limitações: não foram criados componentes reutilizáveis completos, timeline, drag-and-drop, rascunhos, histórico ou alterações backend. A Etapa 36.3 permanece não iniciada.
+
+## 25. Componentes reutilizáveis — Etapa 36.3 — 2026-12-09
+
+Implementada a biblioteca interna `frontend/src/components/ui/`, sem alteração de backend, contratos REST, migrations ou regras de negócio. Foram criados componentes de ações, campos, dados, overlays e feedback, com APIs explícitas e tokens do Design System.
+
+Integrações efetivas: `PageHeader`, `FormActions` e feedback comum; `TeamPage` com tabela reutilizável; `EmployeePage` com `FormField`/`Input`; `PlanningPage` com `Button` nas ações de proposta. As páginas preservaram cadastro, edição, exclusão, filtros, paginação existente, validações e integrações REST.
+
+### Vite e segurança
+
+O Vite foi atualizado explicitamente de `7.1.12` para `7.3.8`, ainda na major 7. A versão corrigida atende Node 20.19+ ou 22.12+; o ambiente usado foi Node 24.14.0. O plugin React 5 aceita Vite 7 e Vitest 5.1.2 aceita Vite 7. Depois da atualização, ambos os comandos `npm audit --audit-level=high` e `npm audit --omit=dev --audit-level=high` retornaram `found 0 vulnerabilities`. Não foi usado `npm audit fix --force`.
+
+### Testes e build
+
+- `npm test -- --run`: 2 arquivos, 12 testes aprovados, 0 falhas;
+- `npm run build`: aprovado com Vite 7.3.8;
+- `git diff --check`: aprovado;
+- nenhum navegador Chromium/Chrome está disponível neste ambiente; validação visual real, fontes renderizadas e screenshots não foram declaradas como concluídas.
+
+Detalhes dos contratos e comandos estão em `docs/UI_COMPONENTS.md`. Permanecem fora da etapa timeline, drag-and-drop, resize, rascunhos, histórico e alternativas de planejamento.

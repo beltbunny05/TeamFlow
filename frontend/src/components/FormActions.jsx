@@ -1,10 +1,10 @@
+import { Button } from './ui/Button'
+
 export function FormActions({ saving, onCancel }) {
   return (
     <div className="form-actions">
-      <button className="secondary-button" type="button" onClick={onCancel}>Cancelar</button>
-      <button className="primary-button" disabled={saving} type="submit">
-        {saving ? 'Salvando…' : 'Salvar'}
-      </button>
+      <Button variant="secondary" onClick={onCancel}>Cancelar</Button>
+      <Button type="submit" loading={saving}>Salvar</Button>
     </div>
   )
 }

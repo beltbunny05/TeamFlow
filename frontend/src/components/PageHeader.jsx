@@ -1,3 +1,5 @@
+import { Button } from './ui/Button'
+
 export function PageHeader({ eyebrow = 'CADASTRO', title, description, actionLabel, onAction }) {
   return (
     <div className="page-header">
@@ -6,7 +8,7 @@ export function PageHeader({ eyebrow = 'CADASTRO', title, description, actionLab
         <h1>{title}</h1>
         <p className="page-description">{description}</p>
       </div>
-      <button className="primary-button" type="button" onClick={onAction}>{actionLabel}</button>
+      <Button onClick={onAction}>{actionLabel}</Button>
     </div>
   )
 }

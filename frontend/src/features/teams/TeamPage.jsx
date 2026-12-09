@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader'
 import { EmptyState, ErrorMessage, LoadingState } from '../../components/Feedback'
 import { FormActions, FormHeading } from '../../components/FormActions'
+import { Table } from '../../components/ui/DataDisplay'
 import { TEAM_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
 
@@ -96,7 +97,7 @@ export function TeamPage() {
 }
 
 function TeamTable({ teams, selectedId, onSelect }) {
-  return <div className="table-wrap"><table><caption className="sr-only">Equipes cadastradas</caption><thead><tr><th scope="col">Equipe</th><th scope="col">Integrantes</th><th scope="col">Situação</th><th scope="col">Capacidades</th></tr></thead><tbody>{teams.map((team) => <tr key={team.id} className={selectedId === team.id ? 'is-selected' : ''} tabIndex="0" onClick={() => onSelect(team)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(team) }}><th scope="row">{team.identification}</th><td>{team.totalMembers}</td><td><StatusLabel value={team.status || 'Não informada'} /></td><td>{team.competencies?.length || team.qualifications?.length ? `${(team.competencies?.length || 0) + (team.qualifications?.length || 0)} itens` : '—'}</td></tr>)}</tbody></table></div>
+  return <Table caption="Equipes cadastradas" rows={teams} rowKey={(team) => team.id} onRowClick={onSelect} columns={[{ key: 'identification', label: 'Equipe' }, { key: 'totalMembers', label: 'Integrantes' }, { key: 'status', label: 'Situação', render: (team) => <StatusLabel value={team.status || 'Não informada'} /> }, { key: 'capabilities', label: 'Capacidades', render: (team) => team.competencies?.length || team.qualifications?.length ? `${(team.competencies?.length || 0) + (team.qualifications?.length || 0)} itens` : '—' }]} />
 }
 
 function TeamForm({ form, formError, editingId, saving, onChange, onSubmit, onCancel }) {
