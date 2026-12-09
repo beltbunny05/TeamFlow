@@ -424,3 +424,78 @@ O Vite foi atualizado explicitamente de `7.1.12` para `7.3.8`, ainda na major 7.
 - nenhum navegador Chromium/Chrome está disponível neste ambiente; validação visual real, fontes renderizadas e screenshots não foram declaradas como concluídas.
 
 Detalhes dos contratos e comandos estão em `docs/UI_COMPONENTS.md`. Permanecem fora da etapa timeline, drag-and-drop, resize, rascunhos, histórico e alternativas de planejamento.
+
+## 26. Correção de CORS — 2026-12-09
+
+### Causa raiz
+
+O Planning Service não possuía `WebMvcConfigurer`, `CorsFilter` ou outra configuração CORS. Team Service e Project Service tinham configuração MVC, mas autorizavam somente `http://localhost:5173`; `http://127.0.0.1:5173` não estava incluído. Identity Service também não possuía configuração explícita. O erro `403 Invalid CORS request` era emitido pelo processador CORS antes do controller, não pelo filtro de isolamento organizacional. Sem o cabeçalho `Origin`, a consulta ao Planning Service retornava `200` e os dados da organização indicada.
+
+### Correção
+
+Os quatro serviços agora usam um único mecanismo `WebMvcConfigurer` por aplicação, sem `CorsFilter` duplicado e sem wildcard. A lista é parametrizada por `TEAMFLOW_CORS_ALLOWED_ORIGINS` e, no Compose de desenvolvimento, contém exatamente:
+
+```text
+http://localhost:5173,http://127.0.0.1:5173
+```
+
+Foram autorizados somente `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS` e os cabeçalhos `Accept`, `Content-Type` e `X-Organization-Id`. O isolamento continua sendo aplicado pelos controllers/repositórios e pelo contexto organizacional; CORS não substitui autenticação ou autorização.
+
+### Evidências reais após reconstrução
+
+- Planning, Team, Project e Identity foram reconstruídos pelos Dockerfiles Maven e recriados com `docker compose up -d --force-recreate`;
+- preflight para as duas origens retornou `HTTP 200` e `Access-Control-Allow-Origin` correspondente à origem solicitante;
+- requisições GET reais com `X-Organization-Id` retornaram `HTTP 200` nos quatro serviços;
+- origem `http://evil.example` continuou recebendo `HTTP 403`;
+- containers ficaram saudáveis e a variável efetiva foi confirmada nos containers;
+- frontend: 12 testes aprovados, build Vite aprovado e `git diff --check` aprovado.
+
+O Maven não está instalado no host e não há Maven Wrapper. A compilação Java foi executada dentro dos Dockerfiles com Maven 3.9.11/JDK 21; os testes HTTP reais foram executados contra os containers publicados.
+
+## 27. Checkpoint de integração HTTP antes da Etapa 36.4 — 2026-12-09
+
+### Causa raiz
+
+O problema original era de configuração, não de banco ou isolamento: Planning não tinha `WebMvcConfigurer`; Team e Project aceitavam apenas `http://localhost:5173`; `http://127.0.0.1:5173` também era rejeitado. O processador CORS retornava `403 Invalid CORS request` antes do controller.
+
+A correção foi reconstruída e aplicada nos containers. Identity, Team, Project e Planning usam configuração MVC parametrizada por `TEAMFLOW_CORS_ALLOWED_ORIGINS`, sem wildcard e sem `CorsFilter` adicional. O isolamento por `X-Organization-Id` não foi relaxado.
+
+### Validação HTTP real
+
+| Verificação | Resultado |
+|---|---|
+| Preflight `localhost:5173` nos quatro serviços | HTTP 200, origem refletida corretamente |
+| Preflight `127.0.0.1:5173` nos quatro serviços | HTTP 200, origem refletida corretamente |
+| GET real com `X-Organization-Id` nos quatro serviços | HTTP 200 |
+| POST/PUT real isolado em Team e Project | HTTP 200 |
+| POST real de alocação isolada em Planning | HTTP 200 |
+| Origem `http://evil.example` | HTTP 403 |
+| Health checks 8081–8084 | HTTP 200 |
+
+O checkpoint criou dados sintéticos na organização `cccccccc-cccc-4ccc-8ccc-cccccccccccc`, sem excluir registros existentes: uma equipe, um projeto e uma alocação foram criados e equipe/projeto foram atualizados. Consultas com a organização do checkpoint retornaram os registros; a mesma consulta com `dddddddd-dddd-4ddd-8ddd-dddddddddddd` retornou listas vazias em Team, Project e Planning.
+
+### Inventário dos dados smoke
+
+Não existe metadado de provenance nem referência desses nomes no código versionado. A classificação abaixo é baseada apenas em identificação, timestamps e organização, portanto não prova o executor original:
+
+- `Snapshot smoke team` e `Snapshot smoke project`: organização padrão `00000000-0000-0000-0000-000000000001`, criados em 26/11/2026 às 03:16 UTC;
+- `Equipe Smoke` e `Projeto Smoke`: organização `11111111-1111-1111-1111-111111111111`, criados em 26/11/2026 às 01:04 UTC;
+- `teste1` e `cidade teste`: organização padrão, criados em 24/11/2026;
+- `Equipe Compose Editada` e `Projeto Compose Editado`: organizações `33333333-...` e `55555555-...`, criados em 24/11/2026;
+- propostas e alocações existentes estão distribuídas principalmente entre a organização padrão e `11111111-...`, com conteúdo sintético de validações anteriores.
+
+Nenhum registro foi apagado. A separação recomendada é usar uma organização exclusiva por execução de validação, identificadores com prefixo de cenário, script reproduzível e, em evolução futura, metadado de origem/auditoria. A organização padrão não deve continuar misturando operação manual e fixtures de testes.
+
+### Estados e inconsistências visuais
+
+Os estados de carregamento, erro e ausência de registros foram verificados por componentes/testes do frontend. Permanecem pendências visuais observadas manualmente, sem correção nesta etapa: títulos duplicados entre workspace e páginas, títulos excessivamente grandes, espaçamento externo incompatível com o workspace integrado, verde ácido usado como texto em superfícies claras, predominância de fundo cinza e componentes legados de revisão de propostas. Os cards de propostas não foram redesenhados, pois serão substituídos pela timeline.
+
+### Testes e checkpoint
+
+- Frontend: 2 arquivos, 13 testes aprovados;
+- backend: `HealthControllerTest` aprovado nos quatro serviços via containers Maven/JDK 21;
+- builds Docker dos quatro serviços afetados aprovados com Maven 3.9.11;
+- build React aprovado;
+- `docker compose config`, health checks e `git diff --check` aprovados.
+
+O núcleo está tecnicamente **APTO para iniciar a Etapa 36.4.1**, condicionando a próxima etapa à manutenção da separação de dados e à correção visual planejada. A Etapa 36.4 não foi iniciada.

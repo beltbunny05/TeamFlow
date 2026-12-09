@@ -226,3 +226,31 @@ docker run --rm -v /Users/vitorcoelho/.m2:/root/.m2 \
 ```
 
 Testes completos com Testcontainers devem ser executados no host macOS com Maven/Java disponíveis e Docker Desktop ativo. O runner Maven em container só pode executar esses testes se receber explicitamente uma configuração Docker autorizada; não se deve montar o socket nos containers de aplicação. Para a aceitação integrada, use a reprodução de `docs/ACCEPTANCE_RESULTS.md`.
+
+## Checkpoint de integração HTTP — 2026-12-09
+
+### CORS
+
+O erro original `403 Invalid CORS request` foi reproduzido no Planning Service com `Origin: http://localhost:5173`. A causa foi a ausência de configuração CORS no Planning e a lista incompleta de origens em Team/Project. Após a correção e reconstrução, os preflights com `Access-Control-Request-Method: GET` e `Access-Control-Request-Headers: x-organization-id,content-type` retornaram HTTP 200 em Identity, Team, Project e Planning para `localhost:5173` e `127.0.0.1:5173`, com `Access-Control-Allow-Origin` correspondente.
+
+Requisições reais também foram executadas: GET nos quatro serviços, POST/PUT de Team e Project e POST de alocação no Planning. Todas retornaram HTTP 200 com contexto organizacional. `http://evil.example` permaneceu bloqueado com HTTP 403. Health checks dos quatro serviços retornaram HTTP 200.
+
+### Dados isolados e isolamento organizacional
+
+O checkpoint usou a organização sintética `cccccccc-cccc-4ccc-8ccc-cccccccccccc`, criou e atualizou uma equipe e um projeto e criou uma alocação. As leituras com essa organização retornaram exatamente os registros criados. As mesmas leituras com `dddddddd-dddd-4ddd-8ddd-dddddddddddd` retornaram listas vazias. Nenhum registro existente foi excluído.
+
+Os dados `Snapshot smoke team`, `Snapshot smoke project`, `Equipe Smoke` e `Projeto Smoke` foram encontrados no PostgreSQL, mas não possuem referência no código versionado nem metadado de origem. Sua classificação é apenas inferida por nome, timestamp e organização. A recomendação é manter uma organização exclusiva por execução, prefixar fixtures e registrar provenance em mecanismo futuro, sem misturar validação com a organização operacional padrão.
+
+### Estados de interface
+
+Os testes frontend verificam estados de carregamento, erro e ausência de registros, além de anúncios acessíveis. A validação manual registrou pendências visuais: títulos duplicados, títulos grandes, espaçamento externo incompatível, verde ácido como texto em superfícies claras, fundo cinza predominante e componentes legados de propostas. Esses componentes não foram redesenhados neste checkpoint; os cards de propostas serão substituídos pela timeline.
+
+### Resultado do checkpoint
+
+- Frontend: 2 arquivos, 13 testes aprovados;
+- Backend: `HealthControllerTest` aprovado em Identity, Team, Project e Planning, executado em containers Maven 3.9.11/JDK 21;
+- Build dos quatro serviços afetados: aprovado pelos Dockerfiles Maven;
+- Build React: aprovado;
+- `docker compose config`, health checks e `git diff --check`: aprovados.
+
+Este checkpoint não valida a suíte completa de integração Testcontainers nem a consistência distribuída entre bancos. Ele confirma a integração HTTP local e o isolamento organizacional para o cenário executado.

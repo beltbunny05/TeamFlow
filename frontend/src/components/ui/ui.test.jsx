@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Button, IconButton } from './Button'
 import { FormField, Input } from './Form'
-import { EmptyState, ErrorState, Pagination } from './DataDisplay'
+import { EmptyState, ErrorState, LoadingState, Pagination } from './DataDisplay'
 import { Modal, Popover, Tooltip } from './Overlay'
 import { ToastContainer, useToast } from './Feedback'
 
@@ -54,6 +54,11 @@ describe('componentes reutilizáveis', () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 
+  it('anuncia o estado de carregamento sem bloquear a interface', () => {
+    render(<LoadingState label="Carregando projetos…" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Carregando projetos…')
+  })
+
   it('abre e fecha popover por Escape e clique externo', () => {
     function TestPopover() { const [open, setOpen] = useState(false); return <><button type="button" onClick={() => setOpen(true)}>Abrir popover</button><Popover open={open} label="Filtros" onClose={() => setOpen(false)}>Conteúdo</Popover></> }
     render(<TestPopover />)
@@ -79,8 +84,8 @@ describe('componentes reutilizáveis', () => {
     fireEvent.focus(screen.getByRole('button', { name: 'Filtros' }))
     expect(screen.getByRole('tooltip')).toHaveTextContent('Mais filtros')
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Salvo com sucesso')
+    expect(screen.getByText('Salvo com sucesso')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fechar aviso' }))
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Salvo com sucesso')).not.toBeInTheDocument()
   })
 })

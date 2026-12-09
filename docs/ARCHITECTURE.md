@@ -153,4 +153,10 @@ O lock de organização usa PostgreSQL e protege instâncias que compartilham o 
 
 O cenário descartável `teamflow-acceptance` validou a arquitetura integrada com PostgreSQL, REST e quatro serviços, sem acesso direto do Planning aos bancos remotos. O Planning mantém a transação local e o lock por organização; referências remotas são consultadas com `X-Organization-Id`, timeouts e tratamento explícito de indisponibilidade. A aceitação não demonstra atomicidade distribuída: alterações em Team ou Project podem exigir reconciliação manual se uma comunicação falhar.
 
+## 12. CORS de desenvolvimento — 2026-12-09
+
+Cada microsserviço expõe CORS por seu próprio `WebMvcConfigurer`, respeitando a propriedade `teamflow.cors.allowed-origins`. O Docker Compose injeta `TEAMFLOW_CORS_ALLOWED_ORIGINS` com as origens explícitas `http://localhost:5173` e `http://127.0.0.1:5173`. Não há wildcard, `no-cors` ou desativação de segurança.
+
+O escopo inclui somente os métodos usados pelos contratos atuais (`GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`) e `Accept`, `Content-Type` e `X-Organization-Id`. A política permite que o navegador leia respostas, mas não altera o isolamento organizacional, que continua nos serviços proprietários e no cabeçalho temporário de desenvolvimento. A autenticação/autorização definitiva permanece pendente.
+
 O resultado detalhado, incluindo invariantes, métricas e limitações, está em `docs/ACCEPTANCE_RESULTS.md`. O dashboard deve consumir os contratos documentados, sem duplicar a heurística ou inferir execução entre intervalos fracionados.
