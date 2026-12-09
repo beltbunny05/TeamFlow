@@ -292,3 +292,19 @@ docker run --rm \
 Sem `TESTCONTAINERS_HOST_OVERRIDE`, o runner encontrou o Docker, mas a aplicação de teste não alcançou a porta publicada do PostgreSQL (`Connection ... refused`). Com o override, a suíte passou. Ryuk foi desabilitado somente no runner efêmero para evitar a falha de conexão de retorno observada; a execução termina o PostgreSQL de teste e não altera o PostgreSQL do Compose. Não foram removidos volumes ou containers do ambiente operacional.
 
 O endpoint agregado foi validado por HTTP após reconstrução do Planning Service: preflights para `localhost:5173` e `127.0.0.1:5173` retornaram `200`; leitura confirmada da organização sintética retornou um projeto, uma equipe e uma alocação; proposta explícita retornou `source: PROPOSAL`, versão e itens separados; outra organização retornou listas vazias; intervalo inválido retornou `400`; origem não autorizada retornou `403`. O build React continuou aprovado com 13 testes frontend.
+
+## Motor de calendário — Etapa 36.4.2
+
+Os testes do frontend incluem o módulo puro em `frontend/src/features/planning/timeline/`. `calendar.js` valida datas ISO estritas e implementa comparação, adição/subtração de dias, diferença, duração inclusiva, intervalos, limites de mês/semana/trimestre, fins de semana e data atual com timezone explícito. `periods.js` gera períodos semanais, mensais, trimestrais e personalizados. `geometry.js` calcula posição, largura inclusiva, conversão coordenada/data, interseção, recorte e continuidade. `normalize.js` preserva intervalos e mantém transportes pendentes sem duração ou geometria inventadas.
+
+As fórmulas principais são `x = diferençaEmDias(data, origem) × larguraDoDia` e `largura = duraçãoInclusiva(início, fim) × larguraDoDia`. O recorte visual não altera o intervalo original. Operações aritméticas e geométricas são `O(1)`; geração de dias e períodos é linear na quantidade gerada e usa espaço linear. Não há loop por dia para posicionar cada alocação.
+
+O arquivo `frontend/src/features/planning/timeline/timeline.test.js` cobre datas inválidas, ano bissexto, mudanças de mês/ano, trimestres, intervalos invertidos, interseções, limites exatos, dimensões inválidas, preservação de datas e transportes pendentes. Resultado: 26 testes aprovados no timezone padrão, 26 em `America/Sao_Paulo` e 26 em `America/New_York`. O build de produção passou. Nenhuma dependência foi adicionada e a validação visual continua fora do escopo desta subetapa.
+
+## Timeline visual — Etapa 36.4.3
+
+Foram adicionados testes de comportamento para `TimelineView` e `TimelinePanel`: renderização com o contrato agregado, alocação de um dia, recorte, múltiplas alocações na mesma linha, conflitos explicitamente relacionados, transportes confirmados/pendentes, separação de propostas e distinção entre erro e estado vazio.
+
+Resultado da suíte frontend: 4 arquivos de teste e 32 testes aprovados. O build Vite foi aprovado e a validação HTTP real de `GET /planning/timeline?from=2027-03-01&to=2027-03-31`, com `X-Organization-Id` e origem local, retornou HTTP 200; a resposta observada foi `source: CONFIRMED` com listas vazias para a organização consultada. `git diff --check` foi aprovado.
+
+A validação em navegador real e nas quatro resoluções de desktop não foi executada neste ambiente. Deve ser feita manualmente com `npm run dev -- --host 127.0.0.1` e os serviços Docker ativos, verificando sticky, rolagem, alinhamento e contraste. A ausência de benchmark específico do endpoint e as limitações de paginação e chamadas remotas continuam pendentes.

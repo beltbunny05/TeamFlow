@@ -1,6 +1,6 @@
 # TeamFlow — Componentes reutilizáveis
 
-**Etapa:** 36.3 · **Status:** implementado no frontend, sem iniciar timeline
+**Etapa:** 36.3–36.4.3 · **Status:** componentes internos implementados; primeira timeline somente leitura integrada
 
 ## Organização
 
@@ -35,7 +35,11 @@ As tabelas especializadas de projetos, funcionários e planejamento permanecem c
 
 Foram implementados foco visível via estilos globais, semântica nativa, nomes acessíveis, mensagens de erro junto aos campos, `role="alert"`/`role="status"`, foco em modal, retorno do foco, Escape e contenção de Tab. A meta WCAG 2.2 AA permanece uma meta verificada por evidências, não uma declaração de conformidade integral.
 
-Não foram implementados timeline, drag-and-drop, resize, histórico, rascunhos, alternativas ou estado global. A validação visual em navegador real continua pendente quando houver um browser disponível no ambiente.
+Os componentes estruturais da timeline ficam na feature de planejamento, em `frontend/src/features/planning/timeline/`, e não foram transformados em componentes genéricos da biblioteca UI. `TimelinePanel` carrega o contrato agregado; `TimelineView` apresenta o mês confirmado; cabeçalho, linhas, barras e marcadores de transporte permanecem coesos para preservar alinhamento e rolagem.
+
+O motor geométrico continua separado da apresentação. A timeline usa `dateToGeometry`, `transportGeometry` e `generatePeriods`, mantém barras acessíveis por foco e título, e não detecta conflitos nem altera regras de negócio. Foram implementados apenas leitura, sobreposição visual, conflitos explicitamente retornados, transportes pendentes e estados de carregamento/erro/vazio.
+
+Não foram implementados drag-and-drop, resize, histórico, rascunhos, alternativas, seleção múltipla, navegação temporal, densidade configurável ou visões de equipes/funcionários. A validação visual em navegador real continua pendente quando houver um browser disponível no ambiente.
 
 ## Execução
 

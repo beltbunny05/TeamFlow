@@ -250,3 +250,19 @@ A biblioteca interna de componentes foi implementada e integrada gradualmente. A
 O Vite foi atualizado controladamente para 7.3.8 após confirmação de compatibilidade. A suíte frontend conta com 12 testes aprovados e o build de produção foi concluído. A validação visual em navegador permanece pendente por indisponibilidade de browser no ambiente.
 
 Timeline, drag-and-drop, resize, rascunhos, histórico, alternativas e a Etapa 36.4 não foram iniciados.
+
+## 11. Progresso real — Etapa 36.4.2
+
+Foi implementado um motor de calendário puro em `frontend/src/features/planning/timeline/`, separado da interface e das regras de negócio. Os módulos cobrem validação e aritmética de datas, geração de períodos semanal/mensal/trimestral/personalizado, geometria inclusiva e normalização de intervalos e transportes.
+
+A estratégia técnica utiliza datas sem horário representadas internamente por UTC, semana de segunda-feira a domingo, escala mensal como padrão e `todayIso(timeZone)` com timezone explícito. O motor preserva as datas reais, recorta apenas a geometria visível e não atribui largura a transportes pendentes. Não foram iniciados timeline visual, drag-and-drop, resize, chamadas REST ou alterações no backend.
+
+A suíte frontend passou nos testes existentes e nos testes do motor em três configurações de timezone; o build de produção também passou. Permanecem as limitações da Etapa 36.4.1 relativas à paginação remota, chamadas por recurso e ausência de benchmark específico do endpoint agregado.
+
+## 12. Progresso real — Etapa 36.4.3
+
+Foi implementada a primeira visão somente leitura da timeline, orientada a Projetos, em `frontend/src/features/planning/timeline/Timeline.jsx` e `timeline.css`. O componente consulta uma única vez `GET /planning/timeline` para o mês corrente, envia o contexto organizacional pelo cliente HTTP existente, exibe somente o planejamento confirmado e trata carregamento, erro, ausência de dados e cancelamento de requisição.
+
+A estrutura utiliza um único contêiner de rolagem, cabeçalho temporal sticky, coluna de projetos sticky e uma grade CSS alinhada por dia. As barras usam `dateToGeometry`, preservam datas originais, têm identidade cromática estável por projeto e organizam sobreposições em níveis visuais sem duplicar a detecção de conflitos do backend. Transportes definidos são posicionados pela duração real; pendências aparecem como marcador, inclusive fora do eixo quando não há data suficiente.
+
+A visão de Equipes e Funcionários, navegação temporal, densidade configurável, edição, drag-and-drop, resize, seleção múltipla e painel definitivo de conflitos permanecem para etapas posteriores.

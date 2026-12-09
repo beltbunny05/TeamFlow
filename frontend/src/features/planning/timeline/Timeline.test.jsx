@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { TimelinePanel, TimelineView } from './Timeline'
+
+const allocation = (overrides = {}) => ({
+  id: 'allocation-1', projectId: 'project-1', resourceType: 'TEAM', resourceId: 'team-1',
+  startDate: '2027-03-03', endDate: '2027-03-03', fixed: false, status: 'CONFIRMED', memberIds: [],
+  source: 'CONFIRMED', operation: 'RETAIN', ...overrides,
+})
+
+const data = (overrides = {}) => ({
+  organizationId: 'org-1', from: '2027-03-01', to: '2027-03-05', source: 'CONFIRMED', proposal: null,
+  projects: [{ id: 'project-1', identification: 'Projeto Alfa', localities: ['São Paulo'], allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+  teams: [], employees: [], allocations: [allocation()], proposalAllocations: [], transports: [], proposalTransports: [], issues: [], ...overrides,
+})
+
+afterEach(cleanup)
+
+describe('estrutura visual da timeline', () => {
+  it('renderiza dias, projeto e uma alocação de um único dia', () => {
+    render(<TimelineView data={data()} timezone="UTC" />)
+
+    expect(screen.getByRole('region', { name: 'Timeline de projetos' })).toBeInTheDocument()
+    expect(screen.getByText('Projeto Alfa')).toBeInTheDocument()
+    expect(screen.getAllByText('03')).not.toHaveLength(0)
+    expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
+    expect(document.querySelector('.timeline-allocation')).toHaveStyle({ width: '72px' })
+  })
+
+  it('organiza alocações sobrepostas em níveis sem classificá-las como conflito', () => {
+    render(<TimelineView data={data({ allocations: [allocation(), allocation({ id: 'allocation-2', startDate: '2027-03-03', endDate: '2027-03-04' })] })} timezone="UTC" />)
+
+    const bars = document.querySelectorAll('.timeline-allocation')
+    expect(bars).toHaveLength(2)
+    expect(bars[0].style.top).not.toBe(bars[1].style.top)
+    expect(document.querySelectorAll('.is-conflict')).toHaveLength(0)
+  })
+
+  it('recorta intervalos preservando a data original e representa conflito explícito', () => {
+    render(<TimelineView data={data({ allocations: [allocation({ startDate: '2027-02-28', endDate: '2027-03-06' })], issues: [{ id: 'issue-1', severity: 'ALERT', type: 'BLOCKING', message: 'Conflito', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'PROPOSAL' }] })} timezone="UTC" />)
+
+    const bar = document.querySelector('.timeline-allocation')
+    expect(bar).toHaveClass('is-conflict')
+    expect(bar).toHaveAttribute('aria-label', expect.stringContaining('2027-02-28'))
+    expect(bar).toHaveAttribute('aria-label', expect.stringContaining('2027-03-06'))
+    expect(bar).toHaveStyle({ width: '360px' })
+  })
+
+  it('representa transportes confirmados e pendentes sem inventar largura', () => {
+    render(<TimelineView data={data({ transports: [
+      { id: 'transport-1', resourceType: 'TEAM', resourceId: 'team-1', origin: 'Franca', destination: 'Campinas', startDate: '2027-03-02', durationDays: 2, arrivalDate: '2027-03-03', status: 'CONFIRMED', pending: false, source: 'CONFIRMED' },
+      { id: 'transport-2', resourceType: 'TEAM', resourceId: 'team-1', origin: 'Campinas', destination: 'São Paulo', startDate: '2027-03-04', durationDays: null, arrivalDate: null, status: 'PENDING', pending: true, source: 'CONFIRMED' },
+    ] })} timezone="UTC" />)
+
+    expect(screen.getByLabelText(/Transporte: Franca para Campinas/)).toHaveStyle({ width: '144px' })
+    expect(screen.getByLabelText(/Transporte pendente: Campinas para São Paulo/)).toBeInTheDocument()
+  })
+
+  it('mantém erro separado do estado vazio durante falha de carregamento', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('Planning indisponível'))
+    render(<TimelinePanel fetcher={fetcher} />)
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Planning indisponível'))
+    expect(screen.queryByText('Nenhum compromisso no período')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(String), to: expect.any(String) }), expect.any(AbortSignal))
+  })
+
+  it('não mistura propostas na consulta confirmada', () => {
+    render(<TimelineView data={data({ proposalAllocations: [allocation({ id: 'proposal-1', source: 'PROPOSAL' })] })} timezone="UTC" />)
+
+    expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
+    expect(screen.getByText(/planejamento confirmado/)).toBeInTheDocument()
+  })
+})

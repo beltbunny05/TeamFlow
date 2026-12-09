@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { PageHeader } from '../../components/PageHeader'
 import { ErrorMessage, EmptyState, LoadingState } from '../../components/Feedback'
 import { FormActions, FormHeading } from '../../components/FormActions'
 import { Button } from '../../components/ui/Button'
 import { PLANNING_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
+import { TimelinePanel } from './timeline/Timeline'
 
 const EMPTY = { projectId: '', resourceType: 'TEAM', resourceId: '', startDate: '', endDate: '', fixed: false }
 
@@ -66,9 +66,13 @@ export function PlanningPage() {
   }
 
   return <section>
-    <PageHeader title="Planejamento" description="Crie compromissos manuais, revise propostas explicáveis e só confirme alterações após aprovação." actionLabel="Gerar proposta automática" onAction={generate} />
+    <div className="page-header planning-page-actions">
+      <p className="page-description">Crie compromissos manuais, revise propostas explicáveis e só confirme alterações após aprovação.</p>
+      <Button onClick={generate}>Gerar proposta automática</Button>
+    </div>
     {error && <ErrorMessage>{error}</ErrorMessage>}
     {notice && <p className="success-message">{notice}</p>}
+    <TimelinePanel />
     <div className="content-section">
       <form className="form-layout" onSubmit={saveAllocation}>
         <FormHeading eyebrow="ALOCAÇÃO MANUAL" title="Adicionar compromisso" description="Use IDs de projeto e recurso cadastrados. A validação consulta os serviços de origem." />

@@ -507,3 +507,23 @@ Foi implementado o endpoint de leitura `GET /planning/timeline?from=yyyy-MM-dd&t
 O intervalo é inclusivo, datas originais são preservadas e duração pendente permanece nula. A consulta não modifica o estado. A integração remota usa Project/Team Service sem acesso direto aos bancos. Falhas remotas são explícitas (`503`), referências são isoladas por organização e não há combinação automática de DRAFTs.
 
 Validações adicionadas: `TimelineServiceTest`; 29 testes do Planning Service passaram (incluindo 4 Testcontainers com PostgreSQL real), build Docker e suíte Maven/JDK 21 aprovados. Smoke HTTP após reconstrução confirmou preflight CORS, planejamento confirmado, proposta explícita, isolamento organizacional, intervalo inválido e origem bloqueada. Limitações: clientes remotos atuais paginam até 100 registros e memberships/indisponibilidades ainda exigem chamadas por recurso devido aos contratos existentes; não foi introduzida nova API de lote nem migration. Não houve instrumentação endpoint-específica de quantidade/tempo de chamadas REST nesta etapa.
+
+## Etapa 36.4.2 — Motor de calendário e posicionamento temporal
+
+Foi criado o motor frontend puro em `frontend/src/features/planning/timeline/`, sem alteração da `PlanningPage`, do contrato REST ou do backend. A implementação separa calendário (`calendar.js`), períodos (`periods.js`), geometria (`geometry.js`) e normalização de dados temporais (`normalize.js`), com exportações centralizadas em `index.js`.
+
+Datas de calendário são validadas estritamente e calculadas internamente em UTC, sem conversões implícitas de timezone. A semana técnica inicia na segunda-feira, a escala mensal é padrão e a função de data atual exige timezone explícito. A geometria usa limites inclusivos, preserva datas originais e recorta somente a representação visível. Transportes pendentes continuam sem largura arbitrária.
+
+Validação executada: 26 testes frontend aprovados no timezone padrão, 26 em `America/Sao_Paulo`, 26 em `America/New_York`, build de produção aprovado e `git diff --check` aprovado. O motor não implementa visualização, drag-and-drop, resize, conflitos de negócio, chamadas REST ou virtualização. As dívidas da Etapa 36.4.1 sobre paginação, chamadas por recurso e benchmark do endpoint permanecem registradas.
+
+## Etapa 36.4.3 — Estrutura visual da timeline
+
+Foi integrada à `PlanningPage` a primeira visão somente leitura da timeline, por projetos, utilizando dados reais de `GET /planning/timeline` e o cliente HTTP existente. O período padrão é o mês corrente no timezone `America/Sao_Paulo`; propostas não são misturadas automaticamente. A requisição possui cancelamento e respostas de execuções desmontadas não atualizam o estado.
+
+A estrutura visual usa um único contêiner de rolagem, cabeçalho temporal sticky, coluna de projetos sticky, divisões diárias, fins de semana diferenciados e indicador do dia atual. As barras preservam intervalos originais e usam o motor geométrico da Etapa 36.4.2. Alocações sobrepostas recebem níveis visuais distintos; conflitos só são destacados quando explicitamente relacionados no contrato. Transportes definidos recebem largura real e pendências não recebem duração inventada.
+
+A estrutura aceita as densidades `compact` (padrão), `balanced` e `spacious` por prop, mantendo a mesma geometria temporal; o seletor e a persistência da preferência permanecem posteriores.
+
+Também foi removida a duplicação do título de Planejamento na página, mantendo a ação de gerar proposta e os cards legados de revisão. A Etapa não implementa edição, navegação temporal, densidade configurável, Equipes/Funcionários, drag-and-drop, resize ou painel definitivo de conflitos.
+
+Validação: 4 arquivos de teste frontend, 32 testes aprovados, build Vite aprovado, smoke HTTP do endpoint agregado retornando HTTP 200 e `git diff --check` aprovado. A inspeção visual em navegador e resoluções desktop permanece pendente por indisponibilidade de navegador automatizado no ambiente.
