@@ -106,7 +106,9 @@ Validações executadas:
 
 Ainda não há teste automatizado de timeout remoto usando servidor controlado nem contrato Pact/consumer-driven. A indisponibilidade remota permanece tratada como erro técnico, não como disponibilidade confirmada.
 
-## Matriz de rastreabilidade RN-DEC-01 a RN-DEC-20
+## Matriz histórica de rastreabilidade RN-DEC-01 a RN-DEC-20
+
+Esta matriz foi registrada antes da consolidação de `docs/BUSINESS_DECISIONS.md` e preserva o histórico da etapa anterior. Como alguns identificadores tinham interpretação diferente, a matriz normativa para o TCC é a seção “Matriz reconciliada com `BUSINESS_DECISIONS.md`”, abaixo.
 
 | ID | Regra aprovada | Implementação | Testes relacionados | Resultado | Limitação | Status |
 |---|---|---|---|---|---|---|
@@ -182,6 +184,35 @@ O timeout controlado (`RemoteClientTimeoutTest`) foi aprovado. Os testes Testcon
 | RN-DEC-20 | geração não altera confirmado; duplicidade bloqueada | sem atomicidade distribuída | Implementada e validada |
 
 “Validada” significa que o comportamento foi verificado no cenário ou em teste automatizado; não significa garantia fora das limitações registradas.
+
+### Matriz reconciliada com `BUSINESS_DECISIONS.md`
+
+Esta matriz usa os significados oficiais do registro consolidado de decisões. Ela é separada das justificativas históricas de `BUSINESS_DECISIONS.md` e não altera nenhuma decisão de negócio. Quando não há um requisito funcional específico, isso é indicado explicitamente.
+
+| ID | Requisito(s) relacionado(s) | Regra(s) relacionada(s) | Evidência de implementação e teste | Resultado / limitação | Status |
+|---|---|---|---|---|---|
+| RN-DEC-01 | RF-001, RF-002, RF-050–055 | política de segregação; RN-BR-001, RN-BR-054–057 | cenário de aceitação com duas organizações e `X-Organization-Id`; testes de isolamento | isolamento validado, autenticação definitiva ausente | Implementada parcialmente |
+| RN-DEC-02 | RF-004–010, RF-050–052 | RN-BR-005–010, RN-BR-054 | cadastro de 40 funcionários, 8 equipes, memberships múltiplos; `PlanningServiceTest` | funções por vínculo e escala ampliada não foram totalmente exercitadas | Implementada parcialmente |
+| RN-DEC-03 | RF-050–055, RF-021, RF-027 | RN-BR-002, RN-BR-025, RN-BR-028, RN-BR-054–056 | alternativas coletivas/individuais, exceção temporária, snapshots; `PlanningServiceTest`, aceitação | composição permanente preservada; fluxo completo de realocação é parcial | Implementada parcialmente |
+| RN-DEC-04 | RF-025, RF-026, RF-034–038 | RN-BR-039–042, RN-BR-056 | `POST /planning/conflicts`, conflitos bloqueantes e alertas; aceitação | classificação operacional validada nos casos cobertos; casos não decididos permanecem limitados | Implementada e validada |
+| RN-DEC-05 | RF-028–033, RF-035 | RN-BR-033–038, RN-BR-055 | 9 transportes pendentes, edição, 2 confirmações; `PlanningServiceTest`, aceitação | cadeia sucessiva extensa e convenção completa do dia de chegada não foram demonstradas | Implementada parcialmente |
+| RN-DEC-06 | RF-023, RF-031, RF-035, RF-043–044 | RN-BR-043–046, RN-BR-051–053 | replanejamento urgente, itens `RETAIN/CANCEL/CREATE`, confirmação explícita | fluxo principal aprovado; consistência distribuída permanece limitada | Implementada e validada |
+| RN-DEC-07 | RF-013–015, RF-019–022 | RN-BR-013–024 | intervalos inclusivos, prazos e dias corridos; testes de intervalos e aceitação | precedência entre campos divergentes continua pendente em RF-018 | Implementada parcialmente |
+| RN-DEC-08 | RF-019–022, RF-025 | RN-BR-017–024 | projetos contínuos/fracionáveis e persistência de intervalos; `PlanningServiceTest` | execução, espera e transporte separados; sem otimização combinatória | Implementada e validada |
+| RN-DEC-09 | RF-015, RF-018, RF-021–023 | RN-BR-014, RN-BR-017–020 | duração manual no projeto/proposta e revalidação; testes de duração | não existe fluxo completo dedicado para revisar duração após toda alteração de composição | Implementada parcialmente |
+| RN-DEC-10 | RF-011–017; nenhum requisito de prioridade dedicado | RN-BR-013, RN-BR-016 | projetos com prioridades e proposta urgente; `PlanningServiceTest`, aceitação | prioridade implementada; requisitos formais de prioridade não estão individualizados em `REQUIREMENTS.md` | Implementada parcialmente |
+| RN-DEC-11 | RF-024, RF-034–035, RF-050–054 | RN-BR-030–032, RN-BR-056 | indisponibilidades, compromissos e exceções; testes de conflitos e aceitação | falha remota tratada como erro; alterações remotas concorrentes não são transacionais | Implementada e validada |
+| RN-DEC-12 | RF-012, RF-017 | RN-BR-013, RN-BR-016 | quatro cidades e projetos simultâneos; aceitação | uma localidade por projeto conforme MVP | Implementada e validada |
+| RN-DEC-13 | RF-012, RF-017; nenhum requisito específico de cidade base | RN-BR-008 | `GET/PUT /organization-settings/base-location`; aceitação | endpoint validado; criação da organização pertence à lacuna atual de Identity | Implementada parcialmente |
+| RN-DEC-14 | RF-012, RF-050–053 | RN-BR-008, RN-BR-010–012 | competências/qualificações não obrigatórias e recursos individuais; testes de alternativas | simplificação aprovada; não inventa competências ausentes | Implementada e validada |
+| RN-DEC-15 | RF-021, RF-023, RF-040–044 | RN-BR-025–029, RN-BR-043–047 | geração `DRAFT`, edição e aprovação; `PlanningServiceTest`, aceitação | automação assistida validada; sem aplicação automática | Implementada e validada |
+| RN-DEC-16 | RF-040–044 | RN-BR-043–047 | comparator determinístico, benchmark e cenário urgente | prazo/prioridade/antecipação demonstrados; ociosidade e deslocamento não possuem métrica independente | Implementada parcialmente |
+| RN-DEC-17 | RF-023, RF-043–044, RF-048 | RN-BR-029, RN-BR-048–053 | `RETAIN`, snapshots e replanejamento após mudança cadastral; aceitação | compromissos fixados preservados; auditoria distribuída não é garantida | Implementada e validada |
+| RN-DEC-18 | RF-040–044 | RN-BR-043–047 | itens não atendidos, alternativas e aprovação parcial; aceitação | projeto parcial não foi apresentado como concluído; heurística não garante solução global | Implementada e validada |
+| RN-DEC-19 | RF-012, RF-028–033 | RN-BR-008, RN-BR-033–038 | base, localizações excepcionais, transporte e pendências; aceitação | trajetória de três ou mais cidades não foi coberta integralmente | Implementada parcialmente |
+| RN-DEC-20 | RF-021, RF-023, RF-043–044, RF-048 | RN-BR-048–053, RN-BR-057 | aprovação integral/seletiva, obsolescência e duplicidade; `RemoteClientTimeoutTest`, aceitação | confirmação local protegida; não há atomicidade distribuída | Implementada e validada |
+
+Os nomes dos testes citados são classes efetivamente existentes no Planning Service; a aceitação REST está reproduzida em `scripts/acceptance_scenario.py`. Os estados distinguem decisão aprovada, implementação presente e evidência experimental disponível.
 
 ### Comandos de reprodução
 

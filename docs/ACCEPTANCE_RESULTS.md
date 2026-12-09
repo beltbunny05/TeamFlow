@@ -8,6 +8,8 @@ Data da execução: 2026-12-09
 
 O resultado não representa uma operação real nem garante desempenho ou consistência distribuída para volumes não avaliados.
 
+As decisões de negócio utilizadas nesta avaliação são as registradas em `docs/BUSINESS_DECISIONS.md`. Suas justificativas e alternativas permanecem históricas; os resultados abaixo são somente evidências experimentais da implementação. A matriz reconciliada entre RN-DEC-01–20, requisitos `RF-*`, regras `RN-BR-*` e testes está em `docs/TESTING.md`.
+
 ## Cenário e método
 
 Foi usado o projeto Compose descartável `teamflow-acceptance`, em portas 18081–18084 e PostgreSQL na porta 55432. O cenário usou exclusivamente a organização sintética `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`, 40 funcionários, 8 equipes, 12 projetos iniciais e um projeto urgente posterior, quatro localidades (Franca, Ribeirão Preto, São Paulo e Campinas) e janela de 28 dias em fevereiro de 2027.
@@ -64,6 +66,16 @@ Na primeira execução completa, uma proposta foi falsamente considerada obsolet
 ## Limitações remanescentes
 
 O lock transacional protege instâncias do Planning Service que compartilham o PostgreSQL, mas não cria transação distribuída com Team ou Project Service. Falhas remotas podem impedir a aprovação antes da persistência local; não há rollback distribuído. A heurística é determinística e assistiva, não garante ótimo global. A revisão formal da duração do projeto continua manual e sem cálculo de produtividade. A cadeia de transportes com muitas etapas e o fluxo completo de realocação permanecem parciais. Autenticação definitiva e criação de organização ainda não fazem parte dos contratos atuais.
+
+### Divergências entre decisão aprovada e evidência disponível
+
+- RN-DEC-01: o isolamento por organização foi exercitado, mas o contexto usa `X-Organization-Id`; autenticação segura ainda não está implementada.
+- RN-DEC-05 e RN-DEC-19: transportes pendentes, revisão e confirmação foram validados, mas uma cadeia completa de três ou mais cidades não foi demonstrada.
+- RN-DEC-09: a duração permanece manual e não é recalculada por produtividade; não há fluxo completo dedicado para revisar a duração após toda alteração de composição.
+- RN-DEC-16: prazo, prioridade, antecipação e determinismo foram exercitados; não há métrica independente suficiente para concluir redução de ociosidade e deslocamentos em todas as alternativas.
+- RN-DEC-03 e RN-DEC-06: snapshots, exceções e replanejamento principal foram validados, mas a consistência entre bancos independentes não é distribuída nem atômica.
+
+Essas divergências não alteram silenciosamente as decisões de negócio e foram classificadas na matriz como implementação parcial quando aplicável.
 
 ## Reprodução
 
