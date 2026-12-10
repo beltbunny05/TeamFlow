@@ -193,3 +193,9 @@ As densidades aprovadas permanecem: compacta com linha de 30 px e padding vertic
 Na sidebar, o modo expandido apresenta `TeamFlow` e o modo compacto mantém somente `TF` centralizado, sem truncamento. O controle de compactação permanece no fluxo vertical imediatamente após a navegação; não utiliza `margin-top: auto`.
 
 O botão `Criar` utiliza somente o ícone Tabler de adição e o texto, sem seta decorativa. A toolbar da timeline separa navegação, visão, densidade, zoom e restauração em grupos com espaçamento baseado nos tokens. Cabeçalho e toolbar usam padding horizontal de referência de 16 px, sem alterar o padding vertical compacto das alocações.
+
+## Correções complementares — Etapa 36.4.4.1
+
+A causa raiz da inconsistência da sidebar era a combinação de `position: sticky` com um item de grid esticado pela altura total do conteúdo: o elemento tinha apenas `min-height: 100vh`, sem viewport próprio nem rolagem interna. A correção aplica `height` e `max-height` de `100vh`, `align-self: start`, `overflow-y: auto` e `overflow-x: hidden`. Assim, a sidebar permanece visível na rolagem da área principal e navegação/controle continuam no mesmo fluxo vertical, mantendo as larguras de 224 px e 56 px.
+
+O seletor de densidade estava fora do seletor legado `.timeline-visual-controls select`, portanto recebia a aparência nativa do navegador. Ele passou a reutilizar o componente `Select` interno, com indicador `IconChevronDown`, fonte Geist (`--font-ui`), superfície secundária, texto Electric Navy, borda inferior institucional e foco global acessível. A semântica nativa e o comportamento das densidades foram preservados.

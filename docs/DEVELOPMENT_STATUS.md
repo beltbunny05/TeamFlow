@@ -559,3 +559,11 @@ O botão Criar deixou de exibir a seta e mantém apenas o ícone de adição e o
 A toolbar foi reorganizada em grupos funcionais e recebeu padding horizontal de 16 px no cabeçalho e nos controles da timeline. Os componentes continuam usando tokens, geometria reta, Tabler Icons, foco visível e movimento reduzido.
 
 Validação: 5 arquivos de teste e 42 testes frontend aprovados; build Vite aprovado; `git diff --check` aprovado. A inspeção visual em navegador real permanece pendente neste ambiente.
+
+## Correções complementares — Etapa 36.4.4.1
+
+Foi corrigida a sidebar sticky. A causa era o item de grid ocupar a altura da linha inteira por possuir somente `min-height: 100vh`; como não havia altura máxima nem rolagem própria, o sticky não permanecia efetivamente visível durante a rolagem do conteúdo principal. A sidebar agora usa viewport próprio (`height`/`max-height: 100vh`), `align-self: start`, rolagem vertical interna e bloqueio de overflow horizontal, sem `position: fixed` e sem alterar o fluxo da navegação ou a preferência persistida.
+
+Também foi corrigida a cascata do seletor de densidade. O estilo anterior só alcançava selects descendentes de `.timeline-visual-controls`, mas a densidade está em grupo próprio. O controle agora usa o `Select` reutilizável, indicador Tabler, tokens de tipografia/superfície/borda e mantém a alteração funcional de `compact`, `balanced` e `spacious`.
+
+Validação: suíte frontend com 5 arquivos e 42 testes aprovados; build Vite de produção aprovado; `git diff --check` aprovado. Não há navegador automatizado disponível neste ambiente, portanto a confirmação visual final de sticky, rolagem interna e aparência nativa substituída permanece pendente de execução manual.

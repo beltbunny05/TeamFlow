@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconAlertTriangle,
   IconCalendarEvent,
+  IconChevronDown,
   IconCrosshair,
   IconMinus,
   IconPlus,
@@ -10,6 +11,7 @@ import {
   IconTruck,
 } from '@tabler/icons-react'
 import { Button, IconButton } from '../../../components/ui/Button'
+import { Select } from '../../../components/ui/Form'
 import { EmptyState, ErrorState, LoadingState } from '../../../components/ui/DataDisplay'
 import { PLANNING_API_URL } from '../../../app/config'
 import { request } from '../../../services/httpClient'
@@ -132,7 +134,7 @@ export function TimelineControls({ view = 'projects', onViewChange, preferences,
       <Button variant="auxiliary" disabled={!hasCommitment} onClick={onLocate} icon={IconCrosshair}>Localizar compromisso</Button>
     </div>
     <div className="timeline-control-group timeline-view-control"><div className="timeline-view-tabs" role="tablist" aria-label="Visão do planejamento">{Object.entries(VIEWS).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-active' : ''} onClick={() => onViewChange?.(id)}>{label}</button>)}</div></div>
-    <div className="timeline-control-group timeline-density-control"><label>Densidade<select aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></select></label></div>
+    <div className="timeline-control-group timeline-density-control"><label htmlFor="timeline-density-select">Densidade</label><span className="timeline-select-wrap"><Select id="timeline-density-select" className="timeline-density-select" aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></Select><IconChevronDown className="timeline-select-indicator" size={16} aria-hidden="true" /></span></div>
     <div className="timeline-control-group timeline-zoom-control"><span>Zoom</span><IconButton icon={IconMinus} label="Diminuir zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth - 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth <= MIN_DAY_WIDTH} /><span className="timeline-zoom-value">{preferences.dayWidth}px</span><IconButton icon={IconPlus} label="Aumentar zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth + 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth >= MAX_DAY_WIDTH} /></div>
     <div className="timeline-control-group timeline-restore-control"><Button variant="ghost" onClick={onReset} icon={IconRefresh}>Restaurar</Button></div>
   </div>

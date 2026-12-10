@@ -85,7 +85,9 @@ describe('estrutura visual da timeline', () => {
     const onReset = vi.fn()
     render(<TimelineControls preferences={{ density: 'compact', dayWidth: 72, resourceWidth: 224 }} onPreference={onPreference} onReset={onReset} onToday={vi.fn()} onLocate={vi.fn()} hasCommitment />)
 
-    fireEvent.change(screen.getByLabelText('Densidade vertical'), { target: { value: 'spacious' } })
+    const density = screen.getByLabelText('Densidade vertical')
+    expect(density).toHaveClass('timeline-density-select')
+    fireEvent.change(density, { target: { value: 'spacious' } })
     fireEvent.click(screen.getByRole('button', { name: 'Aumentar zoom' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restaurar' }))
     expect(onPreference).toHaveBeenCalledWith('density', 'spacious')
