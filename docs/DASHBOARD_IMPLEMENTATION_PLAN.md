@@ -284,3 +284,7 @@ Projetos agrupam por `projectId`; Equipes agrupam somente alocações coletivas 
 O seletor de visão não dispara nova consulta. A fonte confirmada/proposta, o intervalo, o zoom, a densidade e a identidade cromática permanecem compartilhados. A visão de Equipes e Funcionários não deriva disponibilidade, conflitos ou vínculos históricos além dos dados retornados.
 
 O agrupamento cria índices por projeto, equipe e funcionário em `O(A)` para `A` alocações e percorre os recursos retornados em `O(P + T + E)`. A renderização permanece linear na quantidade de linhas, alocações, transportes e indisponibilidades visíveis; não há iteração por todos os dias para cada compromisso.
+
+## 15. Supersão pela Etapa 37.0
+
+Este plano permanece como histórico da construção visual das etapas 36.1–36.4.4. A Etapa 36.4.5 e as etapas posteriores do roadmap anterior estão suspensas. A implementação futura deve seguir `docs/MIGRATION_PLAN.md`, que antecipa persistência direta, idempotência, versionamento, consistência distribuída e recuperação antes de editar a timeline ou remover a UI de propostas.

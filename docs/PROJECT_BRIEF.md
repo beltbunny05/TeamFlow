@@ -438,3 +438,7 @@ As decisões RN-DEC-01 a RN-DEC-20 consolidam e substituem pendências incompat�
 O planejamento usa intervalos inclusivos de dias de calendário nesta etapa: `start_date` e `end_date` representam dias comprometidos e uma sobreposição ocorre quando `startA <= endB && startB <= endA`. Esta decisão técnica explicita o intervalo usado pelas APIs sem criar calendário de feriados ou produtividade.
 
 As mudanças propostas permanecem em rascunho até aprovação. Compromissos fixados não podem ser modificados automaticamente. `X-Organization-Id` continua sendo apenas contexto de desenvolvimento, não autenticação.
+
+### Transição operacional — Etapa 37.0
+
+As decisões R01–R22 de `docs/OPERATIONAL_REDESIGN.md` representam a direção funcional vigente para a próxima evolução: edição direta, persistência automática de conflitos e algoritmo acionado explicitamente para resolução. O texto histórico acima permanece preservado como contexto das decisões anteriores. A transição não altera requisitos, contratos ou dados automaticamente; o inventário e a ordem de migração estão em `docs/MIGRATION_PLAN.md`.

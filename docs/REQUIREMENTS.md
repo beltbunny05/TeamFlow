@@ -384,3 +384,7 @@ Os requisitos abaixo foram aprovados para a implementação incremental e preval
 - propostas são rascunhos e só alteram o planejamento após aprovação explícita e revalidação.
 
 O intervalo de datas do MVP é inclusivo e em dias de calendário. A inclusão do dia de chegada de um transporte e regras avançadas de disponibilidade derivada continuam pendências quando não forem necessárias para o fluxo vertical atual.
+
+## 13. Direção de transição — Etapa 37.0
+
+Os requisitos e critérios anteriores continuam como histórico rastreável. Para novas implementações, R01–R22 em `docs/OPERATIONAL_REDESIGN.md` substituem o fluxo de aprovação global/propostas como experiência operacional. A persistência de conflitos e a edição direta só podem ser implementadas depois dos contratos de versionamento, idempotência, revalidação e consistência distribuída definidos em `docs/MIGRATION_PLAN.md`. Nenhum requisito antigo deve ser removido silenciosamente.

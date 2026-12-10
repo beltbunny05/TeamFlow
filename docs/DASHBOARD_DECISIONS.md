@@ -106,3 +106,7 @@ Os seguintes refinamentos foram aprovados para a primeira visão da timeline:
 ### Parâmetros técnicos propostos
 
 Os limites de zoom de 48–120 px por dia, largura de coluna de 180–360 px, passo de 8 px e timezone `America/Sao_Paulo` são parâmetros técnicos da implementação atual, não novas regras de negócio. Devem ser reavaliados durante a validação visual e não alteram datas ou contratos.
+
+## Suspensão e transição — Etapa 37.0
+
+DD-21–DD-33 permanecem como decisões históricas da construção do dashboard e não são apagadas. A direção operacional vigente é R01–R22, que altera o fluxo de propostas/rascunhos para edição direta e resolução assistida de conflitos. A Etapa 36.4.5 e o roadmap visual posterior estão suspensos. Qualquer adaptação de contratos deve seguir `docs/MIGRATION_PLAN.md` e autorização explícita; não assumir que DD-25, DD-30 ou DD-33 continuam como fluxo principal.

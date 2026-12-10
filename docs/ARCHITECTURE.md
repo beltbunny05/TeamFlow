@@ -160,3 +160,11 @@ Cada microsserviço expõe CORS por seu próprio `WebMvcConfigurer`, respeitando
 O escopo inclui somente os métodos usados pelos contratos atuais (`GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`) e `Accept`, `Content-Type` e `X-Organization-Id`. A política permite que o navegador leia respostas, mas não altera o isolamento organizacional, que continua nos serviços proprietários e no cabeçalho temporário de desenvolvimento. A autenticação/autorização definitiva permanece pendente.
 
 O resultado detalhado, incluindo invariantes, métricas e limitações, está em `docs/ACCEPTANCE_RESULTS.md`. O dashboard deve consumir os contratos documentados, sem duplicar a heurística ou inferir execução entre intervalos fracionados.
+
+## 13. Redesenho operacional — Etapa 37.0
+
+As decisões R01–R22 em `docs/OPERATIONAL_REDESIGN.md` substituem o fluxo de propostas como experiência operacional futura. A arquitetura de quatro microsserviços permanece. O Planning Service continua proprietário dos compromissos, transportes, conflitos, snapshots e operações de planejamento; Project Service continua proprietário dos projetos; Team Service continua proprietário de equipes, funcionários, memberships e indisponibilidades; Identity Service será responsável pela autenticação e organização ativa quando R19 for implementada.
+
+O novo fluxo exige separar integridade estrutural de validade operacional: datas/referências/organização/autorização continuam bloqueantes, enquanto conflitos operacionais poderão ser persistidos somente quando o contrato de edição direta, revisão, idempotência e concorrência estiver implementado. O lock PostgreSQL e a transação local do Planning não fornecem atomicidade entre os bancos. Criação unificada deverá usar orquestração com estados explícitos e compensação ou outbox aprovada; nenhuma dessas estratégias foi implementada nesta etapa.
+
+Propostas, `fixed`, migrations e registros históricos permanecem compatibilidade histórica. Não serão removidos nem incorporados automaticamente ao planejamento direto. O algoritmo existente será reaproveitado como mecanismo assistido acionado explicitamente para resolução de conflitos, e não como gerador automático obrigatório.

@@ -282,3 +282,7 @@ Ao revisar uma decisão, preservar sua versão anterior e registrar data, respon
 | Versão | Data | Alteração |
 |---|---|---|
 | 1.0 | 09/12/2026 | Consolidação histórica das 20 decisões aprovadas e separação entre regras, implementação e evidências. |
+
+## Registro posterior — Etapa 37.0
+
+As decisões funcionais R01–R22 e seu contexto de migração estão em `docs/OPERATIONAL_REDESIGN.md`. Este documento continua preservando o histórico RN-DEC-01–RN-DEC-20; não houve substituição silenciosa de justificativas, alternativas ou evidências. A matriz de implementação futura deve distinguir decisão aprovada, implementação e validação experimental.

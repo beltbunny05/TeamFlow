@@ -61,3 +61,17 @@ Falhas ou timeouts de Team/Project retornam `503 REMOTE_DEPENDENCY_UNAVAILABLE`;
 Os contratos acima foram consultados no cenário sintético de `docs/ACCEPTANCE_RESULTS.md`. As respostas reais confirmaram consultas de alocações, transportes, disponibilidade e propostas, incluindo estados `DRAFT`, `PARTIALLY_APPROVED`, `PENDING_TRANSPORT`, `CONFIRMED` e conflitos bloqueantes. Os intervalos de projetos fracionados devem ser agrupados por `projectId`, mas nunca somados como um intervalo contínuo.
 
 O dashboard deve diferenciar proposta de planejamento confirmado, representar pendências e projetos parcialmente atendidos, e informar erros `409` de proposta obsoleta ou aprovação repetida. A criação de organização e autenticação definitiva não são contratos disponíveis nesta versão.
+
+## Transição para R01–R22
+
+O contrato descrito acima é o contrato histórico do fluxo de propostas e continua válido para compatibilidade durante a migração. A nova direção não autoriza o frontend a remover endpoints ou assumir que propostas sejam planejamento operacional. Antes de retirar a UI antiga, será necessário definir e implementar um contrato de edição direta com:
+
+- operação idempotente e revisão/versão do planejamento;
+- persistência de conflitos operacionais com distinção de erro estrutural;
+- estados `SAVING`, `SAVED`, `SAVED_WITH_CONFLICTS`, `NOT_SYNCED` e erro estrutural;
+- revalidação após alteração remota e resposta explícita de obsolescência;
+- participação de equipe herdada do período do projeto e override por equipe;
+- exclusão lógica reversível de projetos;
+- operação composta ou estado de sincronização entre Project e Planning.
+
+Esses contratos não existem ainda. `GET /planning/timeline` continua sendo leitura do estado confirmado atual; não deve ser reinterpretado como suporte a edição direta. A análise de alternativas continua ligada a `proposalId` até que R07 tenha um contrato próprio.

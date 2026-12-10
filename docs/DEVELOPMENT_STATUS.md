@@ -560,6 +560,14 @@ A toolbar foi reorganizada em grupos funcionais e recebeu padding horizontal de 
 
 Validação: 5 arquivos de teste e 42 testes frontend aprovados; build Vite aprovado; `git diff --check` aprovado. A inspeção visual em navegador real permanece pendente neste ambiente.
 
+## Etapa 37.0 — auditoria e reestruturação operacional
+
+As decisões R01–R22 foram consolidadas em `docs/OPERATIONAL_REDESIGN.md` e o inventário/roadmap de migração em `docs/MIGRATION_PLAN.md`. A auditoria confirmou que a implementação atual ainda está centrada em propostas: `PlanningPage.jsx` carrega e exibe propostas, oferece geração, edição, aprovação/rejeição, e expõe `fixed`/cadeados. O Planning Service mantém os endpoints e as tabelas correspondentes.
+
+A direção aprovada passa a ser edição direta com salvamento automático, persistência de conflitos operacionais e algoritmo acionado somente por `Resolver conflito`. Nada disso foi implementado nesta etapa. Não foram modificados código, contratos, migrations, banco ou dependências. Propostas, compromissos fixados e registros históricos permanecem preservados para migração segura.
+
+O plano revisado antecipa versionamento, idempotência, estados de sincronização, revalidação e tratamento de falhas distribuídas antes da remoção da UI antiga ou da implementação de drag-and-drop. A autenticação continua ausente; `X-Organization-Id` permanece contexto temporário de desenvolvimento.
+
 ## Correções complementares — Etapa 36.4.4.1
 
 Foi corrigida a sidebar sticky. A causa era o item de grid ocupar a altura da linha inteira por possuir somente `min-height: 100vh`; como não havia altura máxima nem rolagem própria, o sticky não permanecia efetivamente visível durante a rolagem do conteúdo principal. A sidebar agora usa viewport próprio (`height`/`max-height: 100vh`), `align-self: start`, rolagem vertical interna e bloqueio de overflow horizontal, sem `position: fixed` e sem alterar o fluxo da navegação ou a preferência persistida.

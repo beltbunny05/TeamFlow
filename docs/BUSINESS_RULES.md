@@ -489,3 +489,7 @@ Sobreposição de alocações é `BLOCKING`. Transporte sem duração é `PLANNI
 ### 10.3 Limites
 
 Não há cálculo de produtividade, estimativa de distância, GPS, autenticação definitiva, otimização matemática ou aplicação automática de propostas. A heurística inicial é assistiva e determinística.
+
+## 16. Transição operacional aprovada — Etapa 37.0
+
+As regras anteriores sobre confirmação, propostas, compromissos fixados e conflitos bloqueantes permanecem preservadas para histórico e compatibilidade. A direção vigente para a migração é R01–R22: conflitos operacionais poderão ser persistidos, mas datas inválidas, referências inexistentes, violações de organização e falta de autorização continuam rejeitadas. A alteração normativa só deve ser aplicada por etapa autorizada, com contratos e testes correspondentes; não inferir a nova persistência no código atual.

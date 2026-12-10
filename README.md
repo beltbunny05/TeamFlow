@@ -82,3 +82,7 @@ Para testar manualmente, envie `X-Organization-Id` nas chamadas. Endpoints princ
 - Consultas: `POST /planning/conflicts` e `GET /planning/availability`.
 
 Uma proposta é criada como `DRAFT` e não altera alocações automaticamente. Transporte sem duração aparece como `PENDING_TRANSPORT` e deve ser definido antes da aprovação. Consulte `docs/DEVELOPMENT_STATUS.md` para limitações conhecidas e resultados de validação.
+
+## Direção operacional vigente
+
+A Etapa 37.0 aprovou uma migração gradual para edição direta do planejamento e persistência automática, inclusive com conflitos operacionais, conforme `docs/OPERATIONAL_REDESIGN.md`. O fluxo de propostas acima permanece disponível apenas como compatibilidade histórica até a migração autorizada; não foi removido nem reinterpretado automaticamente. Consulte `docs/MIGRATION_PLAN.md` antes de qualquer alteração.

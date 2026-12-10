@@ -335,3 +335,7 @@ Limitações verificadas: o contrato não associa transportes diretamente a proj
 Foram adicionados testes de regressão para marca da sidebar nos estados expandido/compacto, botão Criar sem seta, fechamento do menu por clique externo e Escape, fechamento temporizado por saída do mouse, cancelamento ao retornar e preservação do fluxo de criação.
 
 Resultado: 5 arquivos de teste e 42 testes aprovados; build de produção aprovado; `git diff --check` aprovado. A validação de alinhamento visual, rolagem e transições CSS ainda depende de navegador real e não foi declarada como concluída.
+
+## Impacto da Etapa 37.0 na estratégia de testes
+
+Os testes de propostas, aprovação e `fixed` permanecem preservados como cobertura de compatibilidade histórica até a migração. Eles não devem ser interpretados como evidência de que o fluxo R01–R22 está implementado. Na migração, devem ser adaptados testes de conflito para distinguir erro estrutural de conflito operacional persistível e adicionados cenários de auto-save, idempotência, revisão obsoleta, retry, falha parcial entre microsserviços, operações coletivas e recuperação. A classificação detalhada de preservar/adaptar/substituir/descontinuar está em `docs/MIGRATION_PLAN.md`.

@@ -98,6 +98,14 @@ Do not introduce technologies, protocols, services or infrastructure that have n
 - Do not create database models or service boundaries merely to fill documentation gaps.
 - Do not generate the entire application in one step; propose small, reviewable implementation steps when implementation is authorized.
 
+## Operational redesign — Etapa 37.0
+
+The operational direction is recorded in `docs/OPERATIONAL_REDESIGN.md` as decisions R01–R22. These decisions supersede the previous proposal-centered user flow for future work: direct editing and automatic persistence, including operational conflicts, are the target direction; the planning algorithm is invoked only on explicit conflict-resolution requests. Historical proposal endpoints, entities, migrations and records must be preserved until an approved migration proves they can be retired safely.
+
+The migration plan is `docs/MIGRATION_PLAN.md`. It is documentary until each roadmap stage receives explicit authorization. Do not remove proposal UI, fixed-commitment fields, endpoints, classes or data as part of an unrelated task. Do not implement R01–R22 implicitly: confirm the authorized stage and read the migration dependencies first.
+
+For the redesigned flow, distinguish structural data integrity from operational validity. Structural invalidity, cross-organization references and unauthorized operations remain rejection conditions; operational conflicts may be persisted only after the corresponding backend contract, versioning, idempotency and revalidation strategy has been approved and implemented. Local transactions and organization locks do not imply distributed atomicity.
+
 ## Collaboration with the developer
 
 The developer is learning software engineering and wants to understand the implementation, not just receive generated code.
