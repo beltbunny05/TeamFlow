@@ -23,23 +23,26 @@ const NAVIGATION = [
 const SIDEBAR_PREFERENCE = 'teamflow.sidebar.mode'
 const SECTIONS = new Set(NAVIGATION.filter((item) => !item.disabled).map((item) => item.id))
 
-function sectionFromLocation() {
+function locationState() {
   const value = window.location.hash.replace(/^#\/?/, '')
-  return SECTIONS.has(value) ? value : 'teams'
+  const [section, query] = value.split('?')
+  return { section: SECTIONS.has(section) ? section : 'teams', action: new URLSearchParams(query || '').get('action') }
 }
 
 function App() {
-  const [section, setSection] = useState(sectionFromLocation)
+  const initialLocation = locationState()
+  const [section, setSection] = useState(initialLocation.section)
+  const [routeAction, setRouteAction] = useState(initialLocation.action)
   const [sidebarCompact, setSidebarCompact] = useState(() => window.localStorage.getItem(SIDEBAR_PREFERENCE) === 'compact')
 
   const navigate = (nextSection) => {
     if (!SECTIONS.has(nextSection)) return
-    setSection(nextSection)
+    setSection(nextSection); setRouteAction(null)
     window.history.replaceState(null, '', `#${nextSection}`)
   }
 
   useEffect(() => {
-    const onHashChange = () => setSection(sectionFromLocation())
+    const onHashChange = () => { const next = locationState(); setSection(next.section); setRouteAction(next.action) }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
@@ -65,7 +68,7 @@ function App() {
           </div>
         </header>
         <div className="page-content">
-          {section === 'teams' ? <TeamPage /> : section === 'projects' ? <ProjectPage /> : section === 'employees' ? <EmployeePage /> : <PlanningPage />}
+          {section === 'teams' ? <TeamPage initialAction={routeAction} /> : section === 'projects' ? <ProjectPage initialAction={routeAction} /> : section === 'employees' ? <EmployeePage initialAction={routeAction} /> : <PlanningPage />}
         </div>
       </main>
     </div>

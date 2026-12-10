@@ -527,3 +527,13 @@ A estrutura aceita as densidades `compact` (padrão), `balanced` e `spacious` po
 Também foi removida a duplicação do título de Planejamento na página, mantendo a ação de gerar proposta e os cards legados de revisão. A Etapa não implementa edição, navegação temporal, densidade configurável, Equipes/Funcionários, drag-and-drop, resize ou painel definitivo de conflitos.
 
 Validação: 4 arquivos de teste frontend, 32 testes aprovados, build Vite aprovado, smoke HTTP do endpoint agregado retornando HTTP 200 e `git diff --check` aprovado. A inspeção visual em navegador e resoluções desktop permanece pendente por indisponibilidade de navegador automatizado no ambiente.
+
+## Etapa 36.4.3.2 — Refinamento operacional da timeline
+
+A timeline passou a ser a área principal do Planejamento, com toolbar integrada, fundo branco, altura mínima de 400 px, calendário preservado sem registros e espaçamento externo reduzido. O título principal duplicado e descrições operacionais excessivas foram removidos sem retirar os cards legados de revisão.
+
+Foram implementados posicionamento inicial inteligente, botões Hoje e Localizar compromisso, densidade compacta/equilibrada/espaçosa, zoom horizontal, redimensionamento acessível da coluna de projetos e persistência local com validação e restauração. A posição temporal é recalculada somente por solicitação inicial ou ação explícita; atualizações HTTP não recentralizam a timeline automaticamente.
+
+O botão Criar abre menu com Nova alocação, Novo projeto, Nova equipe e Novo funcionário. Nova alocação utiliza Modal e seletores reais de projetos, equipes e funcionários. As APIs paginadas são consultadas com `size=100` e todas as páginas indicadas por `totalPages`; não há uma chamada por opção. Os UUIDs são usados somente nos valores enviados ao backend, não expostos como campos de entrada.
+
+Testes frontend: 5 arquivos, 38 testes aprovados. Build Vite e `git diff --check` aprovados. A validação visual CSS em navegador real permanece pendente neste ambiente. A consulta continua limitada ao período mensal atual; localizar compromissos fora desse período não é possível sem ampliar o intervalo consultado pelo backend.

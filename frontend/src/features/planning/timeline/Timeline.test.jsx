@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { TimelinePanel, TimelineView } from './Timeline'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { TimelineControls, TimelinePanel, TimelineView } from './Timeline'
 
 const allocation = (overrides = {}) => ({
   id: 'allocation-1', projectId: 'project-1', resourceType: 'TEAM', resourceId: 'team-1',
@@ -70,5 +70,42 @@ describe('estrutura visual da timeline', () => {
 
     expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
     expect(screen.getByText(/planejamento confirmado/)).toBeInTheDocument()
+  })
+
+  it('preserva o calendário e a altura mínima quando não há registros', () => {
+    render(<TimelineView data={data({ projects: [], allocations: [], transports: [] })} timezone="UTC" />)
+
+    expect(screen.getByText('Nenhum projeto no período')).toBeInTheDocument()
+    expect(document.querySelector('.timeline-empty-row')).toHaveStyle({ minHeight: '400px' })
+    expect(screen.getByText('01')).toBeInTheDocument()
+  })
+
+  it('expõe controles independentes de densidade, zoom e restauração', () => {
+    const onPreference = vi.fn()
+    const onReset = vi.fn()
+    render(<TimelineControls preferences={{ density: 'compact', dayWidth: 72, resourceWidth: 224 }} onPreference={onPreference} onReset={onReset} onToday={vi.fn()} onLocate={vi.fn()} hasCommitment />)
+
+    fireEvent.change(screen.getByLabelText('Densidade vertical'), { target: { value: 'spacious' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Aumentar zoom' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restaurar' }))
+    expect(onPreference).toHaveBeenCalledWith('density', 'spacious')
+    expect(onPreference).toHaveBeenCalledWith('dayWidth', 80)
+    expect(onReset).toHaveBeenCalledOnce()
+  })
+
+  it('permite ajustar a coluna de projetos por teclado', () => {
+    const onChange = vi.fn()
+    render(<TimelineView data={data()} timezone="UTC" resourceWidth={224} onResourceWidthChange={onChange} />)
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Largura da coluna de projetos' }), { key: 'ArrowRight' })
+    expect(onChange).toHaveBeenCalledWith(232)
+  })
+
+  it('localiza uma posição solicitada sem alterar as datas do contrato', async () => {
+    const scrollRef = { current: null }
+    render(<TimelineView data={data()} timezone="UTC" scrollRef={scrollRef} positionRequest={{ date: '2027-03-04', token: 'future' }} />)
+    Object.defineProperty(scrollRef.current, 'clientWidth', { configurable: true, value: 400 })
+    await waitFor(() => expect(scrollRef.current.scrollLeft).toBeGreaterThanOrEqual(0))
+    expect(screen.getByLabelText(/2027-03-03 a 2027-03-03/)).toBeInTheDocument()
   })
 })

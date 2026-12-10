@@ -91,3 +91,18 @@ Relatos anteriores do Codex indicaram propostas versionadas, operações RETAIN/
 - Testar conflitos temporários, hover/foco, aprovação seletiva/integral, compromissos fixados, transportes indefinidos e replanejamento sem aplicação automática.
 - Garantir interação por teclado e alternativa a operações exclusivamente por arraste; desempenho medido em cenário representativo, sem inventar metas de latência ainda não aprovadas.
 - Desktop first; mobile fora do MVP. Implementação condicionada à autorização explícita.
+
+## 5. Refinamentos operacionais aprovados — Etapa 36.4.3.2
+
+Os seguintes refinamentos foram aprovados para a primeira visão da timeline:
+
+- A timeline é a área principal do Planejamento, com fundo branco, toolbar integrada e espaçamento operacional reduzido.
+- O calendário permanece visível mesmo sem registros, com altura mínima técnica de 400 px e ação Criar disponível.
+- Hoje, localização de compromisso, densidade vertical, zoom horizontal e largura da coluna de projetos são controles independentes.
+- A densidade compacta permanece padrão; preferências visuais podem ser persistidas localmente e restauradas.
+- O botão Criar expõe Nova alocação e encaminhamentos para os cadastros existentes de projetos, equipes e funcionários.
+- A criação manual de alocação deve usar seletores alimentados pelas APIs reais, nunca UUIDs digitados manualmente.
+
+### Parâmetros técnicos propostos
+
+Os limites de zoom de 48–120 px por dia, largura de coluna de 180–360 px, passo de 8 px e timezone `America/Sao_Paulo` são parâmetros técnicos da implementação atual, não novas regras de negócio. Devem ser reavaliados durante a validação visual e não alteram datas ou contratos.

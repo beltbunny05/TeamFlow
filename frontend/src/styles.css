@@ -128,6 +128,14 @@ legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
 .workspace-context-label { color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
 .app-main .page-content { width: min(var(--content-max-width), calc(100% - 96px)); margin: 0 auto; padding-top: var(--space-7); padding-bottom: var(--space-8); }
 .content-section { max-width: 980px; }
+.planning-page { width: 100%; }
+.planning-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-2); }
+.create-menu-wrap { position: relative; }
+.create-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--layer-popover); display: grid; min-width: 200px; padding: var(--space-2) 0; border: 1px solid var(--color-border); box-shadow: var(--elevation-functional); background: var(--color-surface); }
+.create-menu button { padding: 10px var(--space-3); border: 0; color: var(--color-primary); background: var(--color-surface); text-align: left; font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.create-menu button:hover, .create-menu button:focus-visible { color: var(--color-primary); background: var(--color-accent-soft); }
+.planning-legacy { max-width: 980px; margin-top: var(--space-7); }
+.planning-legacy > h2 { margin-top: var(--space-6); font-size: var(--font-size-lg); }
 .content-section .table-wrap { border-top-width: 2px; }
 .detail-page, .form-page { max-width: 760px; padding-bottom: 40px; }
 .detail-page .detail-content, .form-page .form-layout { padding: 0; background: transparent; }
@@ -209,6 +217,7 @@ legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
 @keyframes ui-modal-in { from { opacity: 0; } to { opacity: 1; } }
 
 @media (max-width: 760px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) { .planning-toolbar { align-items: stretch; flex-direction: column; } .planning-toolbar .ui-button { width: 100%; } .create-menu { right: 0; left: 0; } }
 @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } .proposal-heading { display: block; } .proposal-heading .button { margin-top: 10px; } }
 @media (max-width: 1100px) {
   .workspace-header { padding-right: var(--space-5); padding-left: var(--space-5); }

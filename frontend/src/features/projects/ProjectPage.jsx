@@ -8,7 +8,7 @@ import { request } from '../../services/httpClient'
 const EMPTY_SERVICE = { identification: '', description: '', serviceDays: '', estimatedDurationDays: '', competencies: '', qualifications: '' }
 const EMPTY_PROJECT = { identification: '', client: '', description: '', plannedStartDate: '', plannedEndDate: '', estimatedDurationDays: '', competencies: '', qualifications: '', localities: [{ identification: '' }], services: [{ ...EMPTY_SERVICE }] }
 
-export function ProjectPage() {
+export function ProjectPage({ initialAction }) {
   const [projects, setProjects] = useState([])
   const [selectedProject, setSelectedProject] = useState(null)
   const [form, setForm] = useState(EMPTY_PROJECT)
@@ -41,6 +41,8 @@ export function ProjectPage() {
     setForm({ ...EMPTY_PROJECT, localities: [{ identification: '' }], services: [{ ...EMPTY_SERVICE }] })
     setFormError('')
   }
+
+  useEffect(() => { if (initialAction === 'create') startCreate() }, [initialAction])
 
   const startEdit = (project) => {
     setEditingId(project.id)

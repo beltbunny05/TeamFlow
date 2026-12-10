@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { IconChevronDown, IconPlus } from '@tabler/icons-react'
 import { ErrorMessage, EmptyState, LoadingState } from '../../components/Feedback'
 import { FormActions, FormHeading } from '../../components/FormActions'
 import { Button } from '../../components/ui/Button'
-import { PLANNING_API_URL } from '../../app/config'
+import { Modal } from '../../components/ui/Overlay'
+import { PLANNING_API_URL, PROJECT_API_URL, TEAM_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
 import { TimelinePanel } from './timeline/Timeline'
 
@@ -18,6 +20,14 @@ export function PlanningPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [projects, setProjects] = useState([])
+  const [teams, setTeams] = useState([])
+  const [employees, setEmployees] = useState([])
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState('')
+  const [createMenuOpen, setCreateMenuOpen] = useState(false)
+  const [allocationModalOpen, setAllocationModalOpen] = useState(false)
+  const [timelineRefreshKey, setTimelineRefreshKey] = useState(0)
 
   const load = async () => {
     setLoading(true); setError('')
@@ -32,12 +42,21 @@ export function PlanningPage() {
   }
 
   useEffect(() => { load() }, [])
+  useEffect(() => {
+    let active = true
+    setCatalogLoading(true)
+    Promise.all([loadAllPages(PROJECT_API_URL, '/projects'), loadAllPages(TEAM_API_URL, '/teams'), loadAllPages(TEAM_API_URL, '/employees')])
+      .then(([projectItems, teamItems, employeeItems]) => { if (active) { setProjects(projectItems); setTeams(teamItems); setEmployees(employeeItems); setCatalogError('') } })
+      .catch((catalogLoadError) => { if (active) setCatalogError(catalogLoadError.message) })
+      .finally(() => { if (active) setCatalogLoading(false) })
+    return () => { active = false }
+  }, [])
 
   const saveAllocation = async (event) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     try {
       await request(PLANNING_API_URL, '/planning/allocations', { method: 'POST', body: JSON.stringify({ ...form, projectId: form.projectId, resourceId: form.resourceId }) })
-      setForm(EMPTY); setNotice('Alocação criada e validada.'); await load()
+      setForm(EMPTY); setAllocationModalOpen(false); setNotice('Alocação criada e validada.'); setTimelineRefreshKey((value) => value + 1); await load()
     } catch (e) { setError(e.message) } finally { setSaving(false) }
   }
 
@@ -65,21 +84,24 @@ export function PlanningPage() {
     try { await request(PLANNING_API_URL, `/planning/transports/${transport.id}`, { method: 'PUT', body: JSON.stringify({ resourceId: transport.resourceId, resourceType: transport.resourceType, origin: transport.origin, destination: transport.destination, startDate: transport.startDate, durationDays, expectedUpdatedAt: transport.updatedAt }) }); await load() } catch (e) { setError(e.message) }
   }
 
-  return <section>
-    <div className="page-header planning-page-actions">
-      <p className="page-description">Crie compromissos manuais, revise propostas explicáveis e só confirme alterações após aprovação.</p>
-      <Button onClick={generate}>Gerar proposta automática</Button>
+  const openCreateMenu = () => setCreateMenuOpen((value) => !value)
+  const openAllocation = () => { setCreateMenuOpen(false); setAllocationModalOpen(true); setError('') }
+  const openModule = (hash) => { setCreateMenuOpen(false); window.location.hash = `${hash}?action=create` }
+  const availableResources = form.resourceType === 'TEAM' ? teams : employees
+
+  return <section className="planning-page">
+    <div className="planning-toolbar">
+      <div className="create-menu-wrap">
+        <Button icon={IconPlus} onClick={openCreateMenu}>Criar <IconChevronDown size={15} aria-hidden="true" /></Button>
+        {createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openAllocation}>Nova alocação</button><button type="button" role="menuitem" onClick={() => openModule('#projects')}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}
+      </div>
+      <Button variant="secondary" onClick={generate}>Gerar proposta automática</Button>
     </div>
     {error && <ErrorMessage>{error}</ErrorMessage>}
     {notice && <p className="success-message">{notice}</p>}
-    <TimelinePanel />
-    <div className="content-section">
-      <form className="form-layout" onSubmit={saveAllocation}>
-        <FormHeading eyebrow="ALOCAÇÃO MANUAL" title="Adicionar compromisso" description="Use IDs de projeto e recurso cadastrados. A validação consulta os serviços de origem." />
-        <div className="form-grid"><label>Projeto<input required value={form.projectId} onChange={e => setForm({ ...form, projectId: e.target.value })} placeholder="UUID" /></label><label>Tipo de recurso<select value={form.resourceType} onChange={e => setForm({ ...form, resourceType: e.target.value })}><option>TEAM</option><option>EMPLOYEE</option></select></label><label>Recurso<input required value={form.resourceId} onChange={e => setForm({ ...form, resourceId: e.target.value })} placeholder="UUID" /></label><label>Início<input required type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} /></label><label>Fim<input required type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} /></label></div>
-        <label><input type="checkbox" checked={form.fixed} onChange={e => setForm({ ...form, fixed: e.target.checked })} /> Fixar compromisso</label>
-        <FormActions saving={saving} onCancel={() => setForm(EMPTY)} />
-      </form>
+    {catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}
+    <TimelinePanel refreshKey={timelineRefreshKey} />
+    <div className="planning-legacy content-section">
       {loading ? <LoadingState label="Carregando planejamento…" /> : <>
         <h2>Alocações confirmadas</h2>
         {allocations.length === 0 ? <EmptyState title="Nenhuma alocação confirmada" description="Crie uma alocação manual ou aprove uma proposta." /> : <div className="table-wrap"><table><thead><tr><th>Projeto</th><th>Recurso</th><th>Período</th><th>Fixado</th><th>Situação</th><th>Ações</th></tr></thead><tbody>{allocations.map(a => <tr key={a.id}><td>{a.projectId}</td><td>{a.resourceType} · {a.resourceId}</td><td>{a.startDate} → {a.endDate}</td><td>{a.fixed ? 'Sim' : 'Não'}</td><td>{a.status}</td><td><button className="text-button" type="button" onClick={() => changeFixed(a)}>{a.fixed ? 'Liberar' : 'Fixar'}</button> <button className="text-button danger" type="button" onClick={() => cancelAllocation(a)}>Cancelar</button></td></tr>)}</tbody></table></div>}
@@ -89,6 +111,14 @@ export function PlanningPage() {
         {proposals.length === 0 ? <p className="muted">Gere uma proposta para avaliar alocações, pendências e projetos não atendidos.</p> : proposals.map(p => <ProposalCard key={p.id} proposal={p} onApprove={approve} onReject={reject} onUpdate={updateProposal} />)}
       </>}
     </div>
+    <Modal open={allocationModalOpen} title="Nova alocação" onClose={() => setAllocationModalOpen(false)}>
+      <form className="form-layout" onSubmit={saveAllocation}>
+        <FormHeading eyebrow="COMPROMISSO MANUAL" title="Adicionar alocação" description="Selecione registros cadastrados. A validação operacional permanece no Planning Service." />
+        <div className="form-grid"><label>Projeto<select required value={form.projectId} onChange={e => setForm({ ...form, projectId: e.target.value })}><option value="">Selecione um projeto</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.identification}{project.localities?.length ? ` · ${project.localities.map((locality) => locality.identification).join(', ')}` : ''}</option>)}</select></label><label>Tipo de recurso<select value={form.resourceType} onChange={e => setForm({ ...form, resourceType: e.target.value, resourceId: '' })}><option value="TEAM">Equipe</option><option value="EMPLOYEE">Funcionário</option></select></label><label>Recurso<select required value={form.resourceId} onChange={e => setForm({ ...form, resourceId: e.target.value })}><option value="">{catalogLoading ? 'Carregando…' : `Selecione ${form.resourceType === 'TEAM' ? 'uma equipe' : 'um funcionário'}`}</option>{availableResources.map((resource) => <option key={resource.id} value={resource.id}>{resource.identification}</option>)}</select></label><label>Início<input required type="date" value={form.startDate} onChange={e => setForm({ ...form, startDate: e.target.value })} /></label><label>Fim<input required type="date" value={form.endDate} onChange={e => setForm({ ...form, endDate: e.target.value })} /></label></div>
+        <label><input type="checkbox" checked={form.fixed} onChange={e => setForm({ ...form, fixed: e.target.checked })} /> Fixar compromisso</label>
+        <FormActions saving={saving} onCancel={() => setAllocationModalOpen(false)} />
+      </form>
+    </Modal>
   </section>
 }
 
@@ -107,3 +137,16 @@ function ProposalCard({ proposal, onApprove, onReject, onUpdate }) {
 }
 
 function actionable(item) { return ['CREATE', 'TRANSPORT', 'CANCEL', 'UPDATE'].includes(item.operation) }
+
+async function loadAllPages(baseUrl, path) {
+  const items = []
+  let page = 0
+  let totalPages = 1
+  do {
+    const result = await request(baseUrl, `${path}?page=${page}&size=100`)
+    items.push(...(result.content || []))
+    totalPages = Number.isInteger(result.totalPages) ? result.totalPages : (result.content?.length === 100 ? page + 2 : page + 1)
+    page += 1
+  } while (page < totalPages)
+  return items
+}

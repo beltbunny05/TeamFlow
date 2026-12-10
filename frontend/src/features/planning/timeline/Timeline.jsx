@@ -1,14 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconAlertTriangle,
   IconCalendarEvent,
+  IconCrosshair,
+  IconMinus,
+  IconPlus,
+  IconRefresh,
   IconLock,
   IconTruck,
 } from '@tabler/icons-react'
+import { Button, IconButton } from '../../../components/ui/Button'
 import { EmptyState, ErrorState, LoadingState } from '../../../components/ui/DataDisplay'
 import { PLANNING_API_URL } from '../../../app/config'
 import { request } from '../../../services/httpClient'
 import {
+  compareDates,
   dateToGeometry,
   dateToX,
   dateRange,
@@ -19,11 +25,18 @@ import {
   startOfMonth,
   todayIso,
   transportGeometry,
+  xToDate,
 } from './index'
 import './timeline.css'
 
 const TIMEZONE = 'America/Sao_Paulo'
 const DAY_WIDTH = 72
+const MIN_DAY_WIDTH = 48
+const MAX_DAY_WIDTH = 120
+const MIN_RESOURCE_WIDTH = 180
+const MAX_RESOURCE_WIDTH = 360
+const MIN_TIMELINE_HEIGHT = 400
+const PREFERENCE_KEY = 'teamflow.timeline.preferences'
 const DENSITIES = {
   compact: { rowHeight: 30, barHeight: 30, padding: 0 },
   balanced: { rowHeight: 44, barHeight: 28, padding: 8 },
@@ -45,44 +58,87 @@ function currentMonthRange() {
   return { from: startOfMonth(today), to: endOfMonth(today) }
 }
 
+function defaultPreferences() { return { density: 'compact', dayWidth: DAY_WIDTH, resourceWidth: 224 } }
+function readPreferences() {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(PREFERENCE_KEY) || '{}')
+    return {
+      density: DENSITIES[stored.density] ? stored.density : 'compact',
+      dayWidth: Number.isFinite(stored.dayWidth) ? clamp(stored.dayWidth, MIN_DAY_WIDTH, MAX_DAY_WIDTH) : DAY_WIDTH,
+      resourceWidth: Number.isFinite(stored.resourceWidth) ? clamp(stored.resourceWidth, MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH) : 224,
+    }
+  } catch { return defaultPreferences() }
+}
+function clamp(value, min, max) { return Math.min(max, Math.max(min, value)) }
+
 async function fetchTimeline({ from, to }, signal) {
   const query = new URLSearchParams({ from, to })
   return request(PLANNING_API_URL, `/planning/timeline?${query.toString()}`, { signal })
 }
 
-export function TimelinePanel({ fetcher = fetchTimeline }) {
+export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreateAllocation }) {
   const [{ from, to }] = useState(currentMonthRange)
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
+  const [preferences, setPreferences] = useState(readPreferences)
+  const [positionRequest, setPositionRequest] = useState(null)
+  const scrollRef = useRef(null)
+  const initialPositioned = useRef(false)
 
   useEffect(() => {
     const controller = new AbortController()
     let current = true
-    setState({ status: 'loading', data: null, error: '' })
+    setState((current) => ({ status: 'loading', data: current.data, error: '' }))
     fetcher({ from, to }, controller.signal)
       .then((data) => { if (current) setState({ status: 'ready', data, error: '' }) })
       .catch((error) => {
-        if (current && error.name !== 'AbortError') setState({ status: 'error', data: null, error: error.message })
+        if (current && error.name !== 'AbortError') setState((current) => ({ status: 'error', data: current.data, error: error.message }))
       })
     return () => { current = false; controller.abort() }
-  }, [attempt, fetcher, from, to])
+  }, [attempt, fetcher, from, refreshKey, to])
+
+  useEffect(() => { window.localStorage.setItem(PREFERENCE_KEY, JSON.stringify(preferences)) }, [preferences])
+  useEffect(() => {
+    if (state.status !== 'ready' || !state.data || initialPositioned.current) return
+    initialPositioned.current = true
+    setPositionRequest({ date: chooseInitialDate(state.data, todayIso(TIMEZONE)), token: 'initial' })
+  }, [state.data, state.status])
+
+  const setPreference = (key, value) => setPreferences((current) => ({ ...current, [key]: value }))
+  const locate = (date) => setPositionRequest({ date, token: `${date}-${Date.now()}` })
+  const commitmentDate = state.data ? nearestCommitmentDate(state.data, todayIso(TIMEZONE)) : null
 
   return <section className="timeline-panel" aria-labelledby="planning-timeline-title">
     <div className="timeline-panel-heading">
       <div>
-        <p className="eyebrow">VISÃO TEMPORAL</p>
         <h2 id="planning-timeline-title">Projetos</h2>
-        <p className="timeline-panel-description">Planejamento confirmado por dias de calendário. Fins de semana permanecem operacionais.</p>
       </div>
-      <span className="timeline-source"><IconCalendarEvent size={16} aria-hidden="true" /> Confirmado</span>
+      <span className="timeline-source"><IconCalendarEvent size={16} aria-hidden="true" /> Planejamento confirmado</span>
     </div>
-    {state.status === 'loading' && <LoadingState label="Carregando timeline…" />}
-    {state.status === 'error' && <ErrorState title="Não foi possível carregar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.status === 'ready' && <TimelineView data={state.data} timezone={TIMEZONE} />}
+    <TimelineControls preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} onCreateAllocation={onCreateAllocation} />
+    {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
+    {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
+    {state.data && <TimelineView data={state.data} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} />}
+    {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
 
-export function TimelineView({ data, timezone = TIMEZONE, density = 'compact' }) {
+export function TimelineControls({ preferences, onPreference, onReset, onToday, onLocate, hasCommitment, onCreateAllocation }) {
+  return <div className="timeline-controls" aria-label="Controles da timeline">
+    <div className="timeline-control-group">
+      {onCreateAllocation && <Button icon={IconPlus} onClick={onCreateAllocation}>Criar</Button>}
+      <Button variant="secondary" onClick={onToday}>Hoje</Button>
+      <Button variant="auxiliary" disabled={!hasCommitment} onClick={onLocate} icon={IconCrosshair}>Localizar compromisso</Button>
+    </div>
+    <div className="timeline-control-group timeline-visual-controls">
+      <label>Densidade<select aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></select></label>
+      <span className="timeline-zoom-control"><span>Zoom</span><IconButton icon={IconMinus} label="Diminuir zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth - 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth <= MIN_DAY_WIDTH} /><span className="timeline-zoom-value">{preferences.dayWidth}px</span><IconButton icon={IconPlus} label="Aumentar zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth + 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth >= MAX_DAY_WIDTH} /></span>
+      <Button variant="ghost" onClick={onReset} icon={IconRefresh}>Restaurar</Button>
+    </div>
+  </div>
+}
+
+export function TimelineView({ data, timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
@@ -93,18 +149,41 @@ export function TimelineView({ data, timezone = TIMEZONE, density = 'compact' })
   const transports = data?.transports || []
   const issues = data?.issues || []
   const densityConfig = DENSITIES[density] || DENSITIES.compact
-  const gridStyle = { '--timeline-day-count': days.length, '--timeline-track-width': `${days.length * DAY_WIDTH}px` }
+  const resourceNames = useMemo(() => new Map([...(data?.teams || []).map((item) => [item.id, item.identification]), ...(data?.employees || []).map((item) => [item.id, item.identification])]), [data?.employees, data?.teams])
+  const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
+  const lastPositionToken = useRef(null)
+
+  useEffect(() => {
+    if (!positionRequest?.date || positionRequest.token === lastPositionToken.current || !scrollRef?.current || !from || !to) return
+    lastPositionToken.current = positionRequest.token
+    const target = clampDate(positionRequest.date, from, to)
+    const available = Math.max(0, scrollRef.current.clientWidth - resourceWidth)
+    scrollRef.current.scrollLeft = Math.max(0, resourceWidth + dateToX(target, { originDate: from, dayWidth }) - available / 2)
+  }, [positionRequest, from, resourceWidth, scrollRef, to, dayWidth])
+
+  const previousDimensions = useRef({ dayWidth, resourceWidth })
+  useEffect(() => {
+    const previous = previousDimensions.current
+    if (scrollRef?.current && (previous.dayWidth !== dayWidth || previous.resourceWidth !== resourceWidth)) {
+      const available = Math.max(0, scrollRef.current.clientWidth - previous.resourceWidth)
+      const centerX = Math.max(0, scrollRef.current.scrollLeft - previous.resourceWidth + available / 2)
+      const anchorDate = xToDate(centerX, { originDate: from, dayWidth: previous.dayWidth })
+      const nextAvailable = Math.max(0, scrollRef.current.clientWidth - resourceWidth)
+      scrollRef.current.scrollLeft = Math.max(0, resourceWidth + dateToX(clampDate(anchorDate, from, to), { originDate: from, dayWidth }) - nextAvailable / 2)
+    }
+    previousDimensions.current = { dayWidth, resourceWidth }
+  }, [dayWidth, from, resourceWidth, scrollRef, to])
 
   if (!from || !to) return <EmptyState title="Timeline sem período" description="O planejamento retornado não contém um intervalo temporal válido." />
-  if (projects.length === 0 && transports.length === 0) return <EmptyState title="Nenhum compromisso no período" description="Não há projetos ou transportes confirmados no intervalo consultado." />
-
   return <div className="timeline-frame" data-source={data.source || 'CONFIRMED'} data-density={density}>
-    <div className="timeline-scroll" role="region" aria-label="Timeline de projetos" tabIndex="0">
+    <div ref={scrollRef} className="timeline-scroll" role="region" aria-label="Timeline de projetos" tabIndex="0">
       <div className="timeline-canvas" style={gridStyle}>
-        <TimelineHeader days={days} periods={periods} today={today} />
+        <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
         <div className="timeline-body">
-          {transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} />}
-          {projects.map((project) => <ProjectRow key={project.id} project={project} allocations={allocations} issues={issues} from={from} to={to} today={today} density={densityConfig} />)}
+          {transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
+          {projects.map((project) => <ProjectRow key={project.id} project={project} allocations={allocations} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} resourceNames={resourceNames} />)}
+          {projects.length === 0 && transports.length === 0 && <EmptyTimelineRow />}
+          {projects.length > 0 && <TimelineFillerRow />}
         </div>
       </div>
     </div>
@@ -112,9 +191,9 @@ export function TimelineView({ data, timezone = TIMEZONE, density = 'compact' })
   </div>
 }
 
-function TimelineHeader({ days, periods, today }) {
+function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthChange }) {
   return <div className="timeline-calendar-header">
-    <div className="timeline-resource-header">Projetos</div>
+    <div className="timeline-resource-header"><span>Projetos</span>{onResourceWidthChange && <TimelineColumnResizer value={resourceWidth} onChange={onResourceWidthChange} />}</div>
     <div className="timeline-header-track">
       <div className="timeline-months" aria-hidden="true">{periods.map((period) => <div key={period.startDate} className="timeline-month" style={{ gridColumn: `span ${inclusiveDuration(period.startDate, period.endDate)}` }}>{formatMonth(period.startDate)}</div>)}</div>
       <div className="timeline-days" aria-label="Dias do calendário">{days.map((day) => <div key={day} className={`timeline-day ${isWeekend(day) ? 'is-weekend' : ''} ${day === today ? 'is-today' : ''}`}><span>{day.slice(8)}</span><small>{weekday(day)}</small></div>)}</div>
@@ -122,9 +201,9 @@ function TimelineHeader({ days, periods, today }) {
   </div>
 }
 
-function ProjectRow({ project, allocations, issues, from, to, today, density }) {
+function ProjectRow({ project, allocations, issues, from, to, today, density, dayWidth, resourceNames }) {
   const projectAllocations = allocations.filter((allocation) => allocation.projectId === project.id)
-  const positioned = layoutAllocations(projectAllocations, from, to)
+  const positioned = layoutAllocations(projectAllocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
   const [surface, rail] = projectColor(project.id)
   return <div className="timeline-row" style={{ '--timeline-row-height': `${rowHeight}px` }}>
@@ -134,44 +213,52 @@ function ProjectRow({ project, allocations, issues, from, to, today, density }) 
       {projectAllocations.length === 0 && <span className="timeline-muted">Sem alocação confirmada no período</span>}
     </div>
     <div className="timeline-track" aria-label={`Projeto ${project.identification || project.id}`}>
-      {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth: DAY_WIDTH }) }} aria-hidden="true" />}
-      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={allocation.id} allocation={allocation} geometry={geometry} lane={lane} surface={surface} rail={rail} conflict={hasConflict(allocation, issues)} density={density} />)}
+      {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
+      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={allocation.id} allocation={allocation} geometry={geometry} lane={lane} surface={surface} rail={rail} conflict={hasConflict(allocation, issues)} density={density} resourceName={resourceNames.get(allocation.resourceId)} />)}
     </div>
   </div>
 }
 
-function TransportRow({ transports, from, to, today }) {
+function EmptyTimelineRow() {
+  return <div className="timeline-empty-row"><div className="timeline-resource-cell"><strong>Nenhum projeto no período</strong><span>Use Criar para iniciar um compromisso.</span></div><div className="timeline-track"><span className="timeline-empty-track-label">Calendário disponível para novos compromissos</span></div></div>
+}
+
+function TimelineFillerRow() {
+  return <div className="timeline-filler-row" aria-hidden="true"><div className="timeline-resource-cell" /><div className="timeline-track" /></div>
+}
+
+function TransportRow({ transports, from, to, today, dayWidth }) {
   return <div className="timeline-row timeline-transport-row">
     <div className="timeline-resource-cell"><strong><IconTruck size={16} aria-hidden="true" /> Transportes</strong><span>Confirmados e pendências</span></div>
     <div className="timeline-track" aria-label="Transportes do período">
-      {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth: DAY_WIDTH }) }} aria-hidden="true" />}
-      {transports.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} />)}
+      {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
+      {transports.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} dayWidth={dayWidth} />)}
     </div>
   </div>
 }
 
-function AllocationBar({ allocation, geometry, lane, surface, rail, conflict, density }) {
-  const label = `${allocation.projectId || 'Projeto'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias${allocation.fixed ? ' · compromisso fixado' : ''}`
+function AllocationBar({ allocation, geometry, lane, surface, rail, conflict, density, resourceName }) {
+  const label = `${resourceName || 'Recurso não identificado'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}${allocation.fixed ? ' · compromisso fixado' : ''}`
   return <span className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} tabIndex="0" title={label} aria-label={label} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
-    <span className="timeline-allocation-content">{allocation.fixed && <IconLock size={13} aria-label="Fixado" />}{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{allocation.status || 'Confirmado'}</span></span>
+    <span className="timeline-allocation-content">{allocation.fixed && <IconLock size={13} aria-label="Fixado" />}{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{resourceName || translateStatus(allocation.status)}</span></span>
   </span>
 }
 
-function TransportMarker({ transport, from, to }) {
+function TransportMarker({ transport, from, to, dayWidth }) {
   const pending = transport.pending === true || transport.durationDays == null || transport.arrivalDate == null
   const label = pending ? `Transporte pendente: ${transport.origin || 'origem não informada'} para ${transport.destination || 'destino não informado'}` : `Transporte: ${transport.origin} para ${transport.destination}, ${transport.durationDays} dias`
   if (!transport.startDate) return <span className="timeline-pending-transport timeline-pending-outside" title={label} aria-label={label}><IconTruck size={15} /> Pendente</span>
-  const normalized = transportGeometry(transport, { originDate: from, dayWidth: DAY_WIDTH, visibleStartDate: from, visibleEndDate: to }, dateToGeometry)
+  const normalized = transportGeometry(transport, { originDate: from, dayWidth, visibleStartDate: from, visibleEndDate: to }, dateToGeometry)
   if (normalized.pending) {
-    return <span className="timeline-pending-transport" style={{ left: dateToX(transport.startDate, { originDate: from, dayWidth: DAY_WIDTH }) }} title={label} aria-label={label} tabIndex="0"><IconTruck size={15} /></span>
+    return <span className="timeline-pending-transport" style={{ left: dateToX(transport.startDate, { originDate: from, dayWidth }) }} title={label} aria-label={label} tabIndex="0"><IconTruck size={15} /></span>
   }
   if (!normalized.geometry) return null
   return <span className="timeline-transport" style={{ left: normalized.geometry.x, width: normalized.geometry.width }} title={label} aria-label={label} tabIndex="0"><IconTruck size={14} /> <span>{transport.durationDays}d</span></span>
 }
 
-function layoutAllocations(allocations, from, to) {
-  const items = allocations.map((allocation) => ({ allocation, geometry: safeGeometry(allocation.startDate, allocation.endDate, from, to) })).filter((item) => item.geometry).sort((left, right) => left.geometry.x - right.geometry.x || left.geometry.width - right.geometry.width || String(left.allocation.id).localeCompare(String(right.allocation.id)))
+function layoutAllocations(allocations, from, to, dayWidth) {
+  const items = allocations.map((allocation) => ({ allocation, geometry: safeGeometry(allocation.startDate, allocation.endDate, from, to, dayWidth) })).filter((item) => item.geometry).sort((left, right) => left.geometry.x - right.geometry.x || left.geometry.width - right.geometry.width || String(left.allocation.id).localeCompare(String(right.allocation.id)))
   const laneEnds = []
   items.forEach((item) => {
     let lane = laneEnds.findIndex((end) => end <= item.geometry.x)
@@ -182,8 +269,8 @@ function layoutAllocations(allocations, from, to) {
   return { items, lanes: laneEnds.length }
 }
 
-function safeGeometry(startDate, endDate, from, to) {
-  try { return dateToGeometry(startDate, endDate, { originDate: from, dayWidth: DAY_WIDTH, visibleStartDate: from, visibleEndDate: to }) } catch { return null }
+function safeGeometry(startDate, endDate, from, to, dayWidth) {
+  try { return dateToGeometry(startDate, endDate, { originDate: from, dayWidth, visibleStartDate: from, visibleEndDate: to }) } catch { return null }
 }
 
 function hasConflict(allocation, issues) {
@@ -197,6 +284,33 @@ function projectColor(id) {
   return PALETTE[Math.abs(hash) % PALETTE.length]
 }
 
+function TimelineColumnResizer({ value, onChange }) {
+  const dragging = useRef(false)
+  useEffect(() => {
+    if (!dragging.current) return undefined
+    const move = (event) => onChange(clamp(event.clientX - (document.querySelector('.timeline-scroll')?.getBoundingClientRect().left || 0), MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH))
+    const stop = () => { dragging.current = false; document.body.classList.remove('is-resizing-timeline') }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop, { once: true })
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop) }
+  })
+  return <button className="timeline-column-resizer" type="button" role="separator" aria-orientation="vertical" aria-label="Largura da coluna de projetos" aria-valuemin={MIN_RESOURCE_WIDTH} aria-valuemax={MAX_RESOURCE_WIDTH} aria-valuenow={value} onPointerDown={() => { dragging.current = true; document.body.classList.add('is-resizing-timeline') }} onKeyDown={(event) => { if (event.key === 'ArrowLeft') onChange(clamp(value - 8, MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH)); if (event.key === 'ArrowRight') onChange(clamp(value + 8, MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH)) }} />
+}
+
+function chooseInitialDate(data, today) {
+  const allocations = data.allocations || []
+  const current = allocations.find((item) => item.startDate <= today && item.endDate >= today)
+  if (current) return today
+  const future = allocations.filter((item) => item.startDate > today).sort((left, right) => left.startDate.localeCompare(right.startDate))[0]
+  return future?.startDate || today
+}
+function nearestCommitmentDate(data, today) {
+  const allocations = data.allocations || []
+  const future = allocations.filter((item) => item.startDate > today).sort((left, right) => left.startDate.localeCompare(right.startDate))[0]
+  return future?.startDate || allocations.find((item) => item.startDate <= today && item.endDate >= today)?.startDate || allocations.map((item) => item.startDate).sort().at(-1) || null
+}
+function clampDate(value, from, to) { return compareDates(value, from) < 0 ? from : compareDates(value, to) > 0 ? to : value }
+function translateStatus(status) { return { CONFIRMED: 'Confirmado', FIXED: 'Fixado', PENDING: 'Pendente', BLOCKING: 'Bloqueado', CANCELLED: 'Cancelado' }[status] || status || 'Confirmado' }
 function todayWithin(today, from, to) { return today >= from && today <= to }
 function formatMonth(date) { return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)) }
 function weekday(date) { return new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)).replace('.', '') }

@@ -181,3 +181,9 @@ Os componentes utilizam somente tokens existentes, mantêm geometria reta, sombr
 `PageHeader`, `FormActions`, `Feedback`, a tabela de equipes, os campos de funcionários e as ações de aprovação do planejamento foram integrados gradualmente. As tabelas específicas de projetos, funcionários e planejamento não foram generalizadas artificialmente.
 
 O Vite foi atualizado de 7.1.12 para 7.3.8 dentro da major 7. O advisory anterior cobria a série 7.0.0–7.3.6; a atualização foi compatível com Node 24, `@vitejs/plugin-react` 5 e Vitest 5.1.2. Após a atualização, `npm audit --audit-level=high` e o audit de produção retornaram 0 vulnerabilidades.
+
+## Refinamento operacional da timeline — Etapa 36.4.3.2
+
+A timeline utiliza o fundo branco como superfície operacional principal, sem container externo decorativo, sem bordas tracejadas e sem texto institucional verde ácido sobre superfície clara. A toolbar usa o verde ácido somente na ação primária `Criar`; a geração de proposta permanece ação secundária azul profunda.
+
+As densidades aprovadas permanecem: compacta com linha de 30 px e padding vertical de 0 px, equilibrada com 44 px e 8 px, espaçosa com 60 px e 12 px. Zoom horizontal e largura da coluna de identificação são dimensões independentes da semântica temporal. Os limites atualmente usados para esses controles são parâmetros técnicos propostos e não tokens institucionais.

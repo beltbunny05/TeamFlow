@@ -11,7 +11,7 @@ const EMPTY_TEAM = {
   composition: [{ role: '', quantity: '' }],
 }
 
-export function TeamPage() {
+export function TeamPage({ initialAction }) {
   const [teams, setTeams] = useState([])
   const [selectedTeam, setSelectedTeam] = useState(null)
   const [form, setForm] = useState(EMPTY_TEAM)
@@ -44,6 +44,8 @@ export function TeamPage() {
     setForm({ ...EMPTY_TEAM, composition: [{ role: '', quantity: '' }] })
     setFormError('')
   }
+
+  useEffect(() => { if (initialAction === 'create') startCreate() }, [initialAction])
 
   const startEdit = (team) => {
     setEditingId(team.id)

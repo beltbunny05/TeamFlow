@@ -266,3 +266,11 @@ Foi implementada a primeira visão somente leitura da timeline, orientada a Proj
 A estrutura utiliza um único contêiner de rolagem, cabeçalho temporal sticky, coluna de projetos sticky e uma grade CSS alinhada por dia. As barras usam `dateToGeometry`, preservam datas originais, têm identidade cromática estável por projeto e organizam sobreposições em níveis visuais sem duplicar a detecção de conflitos do backend. Transportes definidos são posicionados pela duração real; pendências aparecem como marcador, inclusive fora do eixo quando não há data suficiente.
 
 A visão de Equipes e Funcionários, navegação temporal, densidade configurável, edição, drag-and-drop, resize, seleção múltipla e painel definitivo de conflitos permanecem para etapas posteriores.
+
+## 13. Progresso real — Etapa 36.4.3.2
+
+Foram refinados o espaço operacional, a altura mínima e a navegação inicial da timeline. O calendário ocupa ao menos 400 px, preserva sua grade mesmo sem registros e mantém o eixo disponível para o fluxo Criar. A posição inicial prioriza compromissos em andamento, depois o próximo compromisso futuro e, na ausência deles, o dia atual; a localização respeita somente o período consultado.
+
+Foram adicionados controles persistidos para densidade, zoom horizontal, largura da coluna de projetos, Hoje, localização de compromissos e restauração. A alteração de zoom ou largura preserva uma referência temporal central sem alterar datas. O redimensionamento da coluna possui alternativa por teclado e não é resize de alocação.
+
+O fluxo Criar usa a infraestrutura existente: Nova alocação abre Modal com seletores reais paginados de projetos, equipes e funcionários; as demais ações encaminham para os módulos de cadastro existentes. A Etapa 36.4.5 não deve reimplementar esses controles de densidade, zoom, coluna ou restauração.

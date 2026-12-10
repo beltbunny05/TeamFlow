@@ -308,3 +308,16 @@ Foram adicionados testes de comportamento para `TimelineView` e `TimelinePanel`:
 Resultado da suíte frontend: 4 arquivos de teste e 32 testes aprovados. O build Vite foi aprovado e a validação HTTP real de `GET /planning/timeline?from=2027-03-01&to=2027-03-31`, com `X-Organization-Id` e origem local, retornou HTTP 200; a resposta observada foi `source: CONFIRMED` com listas vazias para a organização consultada. `git diff --check` foi aprovado.
 
 A validação em navegador real e nas quatro resoluções de desktop não foi executada neste ambiente. Deve ser feita manualmente com `npm run dev -- --host 127.0.0.1` e os serviços Docker ativos, verificando sticky, rolagem, alinhamento e contraste. A ausência de benchmark específico do endpoint e as limitações de paginação e chamadas remotas continuam pendentes.
+
+## Refinamento operacional — Etapa 36.4.3.2
+
+Foram adicionados testes para calendário sem registros, altura mínima, controles independentes de densidade/zoom, restauração, redimensionamento de coluna por teclado, localização e preservação de datas. A `PlanningPage` também é testada com respostas paginadas reais em formato de contrato para projetos, equipes e funcionários, incluindo troca de tipo de recurso, nomes exibidos e envio dos UUIDs selecionados na criação.
+
+Resultado atual: 5 arquivos de teste e 38 testes aprovados; build de produção aprovado; `git diff --check` aprovado. A validação automática não comprova sticky ou dimensões reais de CSS. A validação manual deve usar:
+
+```bash
+cd frontend
+npm run dev -- --host 127.0.0.1
+```
+
+Com os serviços ativos, verificar as resoluções 1920×1080, 1440×900, 1366×768 e 1024×768, além de zoom, largura da coluna, Hoje, Localizar compromisso, menu Criar, Modal e rolagem após atualização.
