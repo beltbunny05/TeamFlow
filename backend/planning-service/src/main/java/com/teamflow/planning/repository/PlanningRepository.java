@@ -31,13 +31,17 @@ public class PlanningRepository {
     }
 
     public AllocationResponse saveAllocation(UUID org, AllocationRequest r, Collection<UUID> memberIds) {
+        return saveAllocation(org, r, memberIds, "CUSTOM");
+    }
+
+    public AllocationResponse saveAllocation(UUID org, AllocationRequest r, Collection<UUID> memberIds, String periodMode) {
         UUID id = UUID.randomUUID(); OffsetDateTime now = now();
         jdbc.update("""
                 INSERT INTO allocations (id, organization_id, project_id, resource_type, resource_id,
-                    start_date, end_date, fixed, status, created_at, updated_at, revision)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, 0)
+                    start_date, end_date, fixed, status, created_at, updated_at, revision, period_mode)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, 0, ?)
                 """, id, org, r.projectId(), r.resourceType(), r.resourceId(), r.startDate(), r.endDate(),
-                Boolean.TRUE.equals(r.fixed()), now, now);
+                Boolean.TRUE.equals(r.fixed()), now, now, periodMode);
         if ("TEAM".equals(r.resourceType())) {
             for (UUID employeeId : new LinkedHashSet<>(memberIds)) {
                 jdbc.update("INSERT INTO allocation_member_snapshots (allocation_id, organization_id, employee_id, source, recorded_at) VALUES (?, ?, ?, 'TEAM_COMPOSITION', ?)",
@@ -77,12 +81,45 @@ public class PlanningRepository {
     }
 
     public AllocationResponse updateAllocation(UUID org, UUID id, AllocationUpdateRequest r, OffsetDateTime expected) {
+        return updateAllocation(org, id, r, expected, null);
+    }
+
+    public AllocationResponse updateAllocation(UUID org, UUID id, AllocationUpdateRequest r, OffsetDateTime expected, Long expectedRevision) {
         OffsetDateTime now = now();
-        String sql = "UPDATE allocations SET project_id=?, resource_type=?, resource_id=?, start_date=?, end_date=?, fixed=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED'" + (expected == null ? "" : " AND updated_at=?");
+        String sql = "UPDATE allocations SET project_id=?, resource_type=?, resource_id=?, start_date=?, end_date=?, fixed=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED'" + (expected == null ? "" : " AND updated_at=?") + (expectedRevision == null ? "" : " AND revision=?");
         List<Object> p = new ArrayList<>(List.of(r.projectId(), r.resourceType(), r.resourceId(), r.startDate(), r.endDate(), Boolean.TRUE.equals(r.fixed()), now, org, id));
         if (expected != null) p.add(expected);
+        if (expectedRevision != null) p.add(expectedRevision);
         if (jdbc.update(sql, p.toArray()) == 0) throw new OptimisticLockingFailureException("Allocation was changed or cancelled");
         bumpRevision(org); return allocation(org, id).orElseThrow();
+    }
+
+    public AllocationResponse updateDirectAllocation(UUID org, UUID id, DirectAllocationUpdateRequest r, Collection<UUID> ignoredMembers) {
+        OffsetDateTime now = now();
+        int changed = jdbc.update("UPDATE allocations SET project_id=?, resource_type=?, resource_id=?, start_date=?, end_date=?, period_mode=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?",
+                r.projectId(), r.resourceType(), r.resourceId(), r.startDate(), r.endDate(), r.normalizedPeriodMode(), now, org, id, r.expectedRevision());
+        if (changed == 0) throw new OptimisticLockingFailureException("Allocation revision is stale or allocation was cancelled");
+        replaceSnapshotMembers(org, id, r.resourceType(), ignoredMembers);
+        bumpRevision(org); return allocation(org, id).orElseThrow();
+    }
+
+    private void replaceSnapshotMembers(UUID org, UUID allocationId, String resourceType, Collection<UUID> memberIds) {
+        jdbc.update("DELETE FROM allocation_member_snapshots WHERE organization_id=? AND allocation_id=?", org, allocationId);
+        OffsetDateTime recorded = now();
+        if ("TEAM".equals(resourceType)) {
+            for (UUID employeeId : new LinkedHashSet<>(memberIds == null ? List.of() : memberIds)) {
+                jdbc.update("INSERT INTO allocation_member_snapshots (allocation_id, organization_id, employee_id, source, recorded_at) VALUES (?, ?, ?, 'TEAM_COMPOSITION', ?)", allocationId, org, employeeId, recorded);
+            }
+        } else {
+            jdbc.update("INSERT INTO allocation_member_snapshots (allocation_id, organization_id, employee_id, source, recorded_at) SELECT ?, ?, resource_id, 'INDIVIDUAL', ? FROM allocations WHERE organization_id=? AND id=?", allocationId, org, recorded, org, allocationId);
+        }
+    }
+
+    public void cancelDirectAllocation(UUID org, UUID id, long expectedRevision) {
+        if (jdbc.update("UPDATE allocations SET status='CANCELLED', updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?", now(), org, id, expectedRevision) == 0) {
+            throw new OptimisticLockingFailureException("Allocation revision is stale or allocation was already cancelled");
+        }
+        bumpRevision(org);
     }
 
     public AllocationResponse setFixed(UUID org, UUID id, boolean fixed, OffsetDateTime expected) {
@@ -121,6 +158,23 @@ public class PlanningRepository {
         List<Object> p = new ArrayList<>(List.of(r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now(), org, id)); if (expected != null) p.add(expected);
         if (jdbc.update(sql, p.toArray()) == 0) throw new OptimisticLockingFailureException("Transport was changed or cancelled");
         bumpRevision(org); return transport(org, id).orElseThrow();
+    }
+
+    public TransportResponse updateDirectTransport(UUID org, UUID id, DirectTransportUpdateRequest r) {
+        LocalDate arrival = r.durationDays() == null ? null : r.startDate().plusDays(r.durationDays());
+        String status = r.durationDays() == null ? "PENDING" : "CONFIRMED";
+        if (jdbc.update("UPDATE transports SET resource_type=?, resource_id=?, origin=?, destination=?, start_date=?, duration_days=?, arrival_date=?, status=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?",
+                r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now(), org, id, r.expectedRevision()) == 0) {
+            throw new OptimisticLockingFailureException("Transport revision is stale or transport was cancelled");
+        }
+        bumpRevision(org); return transport(org, id).orElseThrow();
+    }
+
+    public void cancelDirectTransport(UUID org, UUID id, long expectedRevision) {
+        if (jdbc.update("UPDATE transports SET status='CANCELLED', updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?", now(), org, id, expectedRevision) == 0) {
+            throw new OptimisticLockingFailureException("Transport revision is stale or transport was already cancelled");
+        }
+        bumpRevision(org);
     }
 
     public void cancelTransport(UUID org, UUID id, OffsetDateTime expected) {
@@ -177,7 +231,7 @@ public class PlanningRepository {
                 (memberRs, row) -> memberRs.getObject("employee_id", UUID.class), org, id);
         return new AllocationResponse(id, org, rs.getObject("project_id", UUID.class), rs.getString("resource_type"), rs.getObject("resource_id", UUID.class),
                 rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), rs.getBoolean("fixed"), rs.getString("status"),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision"), members);
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision"), members, rs.getString("period_mode"));
     }
     private TransportResponse transportRow(ResultSet rs, int ignored) throws java.sql.SQLException { return new TransportResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getString("resource_type"), rs.getObject("resource_id", UUID.class), rs.getString("origin"), rs.getString("destination"), rs.getObject("start_date", LocalDate.class), (Integer) rs.getObject("duration_days"), rs.getObject("arrival_date", LocalDate.class), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision")); }
     private AllocationExceptionResponse exceptionRow(ResultSet rs, int ignored) throws java.sql.SQLException { return new AllocationExceptionResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getObject("allocation_id", UUID.class), rs.getObject("employee_id", UUID.class), rs.getString("kind"), rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), rs.getObject("target_project_id", UUID.class), rs.getObject("target_start_date", LocalDate.class), rs.getObject("target_end_date", LocalDate.class), rs.getString("reason"), rs.getObject("created_at", OffsetDateTime.class)); }

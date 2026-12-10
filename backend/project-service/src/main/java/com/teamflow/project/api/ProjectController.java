@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/projects")
@@ -33,8 +34,10 @@ public class ProjectController {
 
     @PostMapping
     public ProjectResponse create(@RequestHeader(value = "X-Organization-Id", required = false) UUID organizationId,
+                                  @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                   @Valid @RequestBody ProjectRequest request) {
-        return service.create(resolveOrganization(organizationId), request);
+        UUID org = resolveOrganization(organizationId);
+        return idempotencyKey == null || idempotencyKey.isBlank() ? service.create(org, request) : service.createIdempotent(org, request, idempotencyKey.trim(), service.fingerprint("CREATE_PROJECT", null, request, 0));
     }
 
     @GetMapping
@@ -53,8 +56,26 @@ public class ProjectController {
     @PutMapping("/{id}")
     public ProjectResponse update(@RequestHeader(value = "X-Organization-Id", required = false) UUID organizationId,
                                  @PathVariable UUID id,
+                                 @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+                                 @RequestHeader(value = "If-Match", required = false) Long expectedRevision,
                                  @Valid @RequestBody ProjectRequest request) {
-        return service.update(resolveOrganization(organizationId), id, request);
+        UUID org = resolveOrganization(organizationId);
+        if (idempotencyKey == null || idempotencyKey.isBlank() || expectedRevision == null) return service.update(org, id, request);
+        return service.updateIdempotent(org, id, request, expectedRevision, idempotencyKey.trim(), service.fingerprint("UPDATE_PROJECT", id, request, expectedRevision));
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    public ProjectResponse delete(@RequestHeader("X-Organization-Id") UUID organizationId, @PathVariable UUID id,
+                                  @RequestHeader("Idempotency-Key") String key, @RequestHeader("If-Match") long revision) {
+        UUID org = resolveOrganization(organizationId);
+        return service.deleteIdempotent(org, id, revision, key.trim(), service.fingerprint("DELETE_PROJECT", id, Map.of(), revision));
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/restore")
+    public ProjectResponse restore(@RequestHeader("X-Organization-Id") UUID organizationId, @PathVariable UUID id,
+                                   @RequestHeader("Idempotency-Key") String key, @RequestHeader("If-Match") long revision) {
+        UUID org = resolveOrganization(organizationId);
+        return service.restoreIdempotent(org, id, revision, key.trim(), service.fingerprint("RESTORE_PROJECT", id, Map.of(), revision));
     }
 
     private UUID resolveOrganization(UUID organizationId) {

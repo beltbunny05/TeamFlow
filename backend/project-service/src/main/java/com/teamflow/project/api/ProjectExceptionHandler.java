@@ -7,6 +7,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.OffsetDateTime;
@@ -37,6 +38,11 @@ public class ProjectExceptionHandler {
     @ExceptionHandler(ProjectNotFoundException.class)
     public ResponseEntity<ApiError> notFound(ProjectNotFoundException exception) {
         return error(HttpStatus.NOT_FOUND, "PROJECT_NOT_FOUND", exception.getMessage(), Map.of());
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> stale(OptimisticLockingFailureException exception) {
+        return error(HttpStatus.CONFLICT, "STALE_PROJECT_REVISION", exception.getMessage(), Map.of());
     }
 
     private ResponseEntity<ApiError> error(HttpStatus status, String code, String message,

@@ -125,4 +125,18 @@ class ProjectApiIntegrationTest {
                 .andExpect(jsonPath("$.fields.identification").exists())
                 .andExpect(jsonPath("$.fields.estimatedDurationDays").exists());
     }
+
+    @Test
+    void replaysIdempotentCreateAndRejectsStaleVersionedUpdate() throws Exception {
+        String body = "{\"identification\":\"Projeto idempotente\",\"plannedStartDate\":\"2026-12-01\",\"plannedEndDate\":\"2026-12-02\"}";
+        String first = mockMvc.perform(post("/projects").header("X-Organization-Id", ORGANIZATION_A).header("Idempotency-Key", "project-create-1").contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(0)).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(first, "$.id");
+        mockMvc.perform(post("/projects").header("X-Organization-Id", ORGANIZATION_A).header("Idempotency-Key", "project-create-1").contentType(APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        mockMvc.perform(put("/projects/{id}", id).header("X-Organization-Id", ORGANIZATION_A).header("Idempotency-Key", "project-update-1").header("If-Match", "0").contentType(APPLICATION_JSON).content("{\"identification\":\"Atualizado\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        mockMvc.perform(put("/projects/{id}", id).header("X-Organization-Id", ORGANIZATION_A).header("Idempotency-Key", "project-update-2").header("If-Match", "0").contentType(APPLICATION_JSON).content("{\"identification\":\"Obsoleto\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_PROJECT_REVISION"));
+    }
 }

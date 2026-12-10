@@ -16,4 +16,6 @@ public interface ProjectRepository {
     Optional<Project> findById(UUID organizationId, UUID id);
 
     Optional<Project> update(Project project);
+    Optional<Project> logicalDelete(UUID organizationId, UUID id, long expectedRevision);
+    Optional<Project> restore(UUID organizationId, UUID id, long expectedRevision);
 }

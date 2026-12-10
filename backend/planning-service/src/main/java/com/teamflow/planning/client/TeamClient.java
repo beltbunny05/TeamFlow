@@ -10,6 +10,9 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -60,14 +63,18 @@ public class TeamClient {
 
     public List<RemoteTeam> listTeams(UUID organizationId) {
         try {
-                    TeamPage page = client.get().uri(uriBuilder -> uriBuilder.path("/teams").queryParam("page", 0).queryParam("size", 100).build())
-                    .header("X-Organization-Id", organizationId.toString()).retrieve()
-                    .body(new ParameterizedTypeReference<TeamPage>() {});
-            if (page == null || page.content() == null) return List.of();
-            if (page.content().stream().anyMatch(team -> !organizationId.equals(team.organizationId()))) {
-                throw new RemoteReferenceNotFoundException("Team response crossed organization boundary");
-            }
-            return page.content();
+            List<RemoteTeam> result = new ArrayList<>(); Set<UUID> seen = new HashSet<>(); int pageNumber = 0; int totalPages; long totalElements;
+            do {
+                TeamPage page = teamPage(pageNumber, organizationId); validatePage(page, pageNumber, "teams"); totalPages = page.totalPages(); totalElements = page.totalElements();
+                for (RemoteTeam team : page.content()) {
+                    if (!organizationId.equals(team.organizationId())) throw new RemoteReferenceNotFoundException("Team response crossed organization boundary");
+                    if (!seen.add(team.id())) throw new RemoteDependencyException("Team response contains duplicate records across pages");
+                    result.add(team);
+                }
+                pageNumber++; if (pageNumber > 1000) throw new RemoteDependencyException("Team pagination exceeded the safety limit");
+            } while (pageNumber < totalPages);
+            if (result.size() != totalElements) throw new RemoteDependencyException("Team pagination metadata is inconsistent");
+            return result;
         } catch (RestClientException exception) {
             throw dependency("Team Service is unavailable", exception);
         }
@@ -87,14 +94,18 @@ public class TeamClient {
 
     public List<RemoteEmployee> listEmployees(UUID organizationId) {
         try {
-            EmployeePage page = client.get().uri(uriBuilder -> uriBuilder.path("/employees").queryParam("page", 0).queryParam("size", 100).build())
-                    .header("X-Organization-Id", organizationId.toString()).retrieve()
-                    .body(new ParameterizedTypeReference<EmployeePage>() {});
-            if (page == null || page.content() == null) return List.of();
-            if (page.content().stream().anyMatch(employee -> !organizationId.equals(employee.organizationId()))) {
-                throw new RemoteReferenceNotFoundException("Employee response crossed organization boundary");
-            }
-            return page.content();
+            List<RemoteEmployee> result = new ArrayList<>(); Set<UUID> seen = new HashSet<>(); int pageNumber = 0; int totalPages; long totalElements;
+            do {
+                EmployeePage page = employeePage(pageNumber, organizationId); validatePage(page, pageNumber, "employees"); totalPages = page.totalPages(); totalElements = page.totalElements();
+                for (RemoteEmployee employee : page.content()) {
+                    if (!organizationId.equals(employee.organizationId())) throw new RemoteReferenceNotFoundException("Employee response crossed organization boundary");
+                    if (!seen.add(employee.id())) throw new RemoteDependencyException("Employee response contains duplicate records across pages");
+                    result.add(employee);
+                }
+                pageNumber++; if (pageNumber > 1000) throw new RemoteDependencyException("Employee pagination exceeded the safety limit");
+            } while (pageNumber < totalPages);
+            if (result.size() != totalElements) throw new RemoteDependencyException("Employee pagination metadata is inconsistent");
+            return result;
         } catch (RestClientException exception) {
             throw dependency("Team Service is unavailable", exception);
         }
@@ -144,6 +155,16 @@ public class TeamClient {
         return factory;
     }
 
-    private record TeamPage(List<RemoteTeam> content) {}
-    private record EmployeePage(List<RemoteEmployee> content) {}
+    private TeamPage teamPage(int number, UUID organizationId) {
+        return client.get().uri(uriBuilder -> uriBuilder.path("/teams").queryParam("page", number).queryParam("size", 100).build()).header("X-Organization-Id", organizationId.toString()).retrieve().body(new ParameterizedTypeReference<TeamPage>() {});
+    }
+    private EmployeePage employeePage(int number, UUID organizationId) {
+        return client.get().uri(uriBuilder -> uriBuilder.path("/employees").queryParam("page", number).queryParam("size", 100).build()).header("X-Organization-Id", organizationId.toString()).retrieve().body(new ParameterizedTypeReference<EmployeePage>() {});
+    }
+    private void validatePage(Page page, int expectedPage, String resource) {
+        if (page == null || page.content() == null || page.page() != expectedPage || page.size() < 1 || page.size() > 100 || page.totalPages() < 0 || page.totalElements() < 0 || (page.totalPages() == 0 && page.totalElements() != 0) || (page.totalPages() > 0 && page.totalElements() == 0) || page.content().size() > page.size()) throw new RemoteDependencyException("Inconsistent " + resource + " pagination response");
+    }
+    private interface Page { List<?> content(); int page(); int size(); long totalElements(); int totalPages(); }
+    private record TeamPage(List<RemoteTeam> content, int page, int size, long totalElements, int totalPages) implements Page {}
+    private record EmployeePage(List<RemoteEmployee> content, int page, int size, long totalElements, int totalPages) implements Page {}
 }

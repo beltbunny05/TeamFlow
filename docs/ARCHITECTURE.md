@@ -168,3 +168,27 @@ As decisões R01–R22 em `docs/OPERATIONAL_REDESIGN.md` substituem o fluxo de p
 O novo fluxo exige separar integridade estrutural de validade operacional: datas/referências/organização/autorização continuam bloqueantes, enquanto conflitos operacionais poderão ser persistidos somente quando o contrato de edição direta, revisão, idempotência e concorrência estiver implementado. O lock PostgreSQL e a transação local do Planning não fornecem atomicidade entre os bancos. Criação unificada deverá usar orquestração com estados explícitos e compensação ou outbox aprovada; nenhuma dessas estratégias foi implementada nesta etapa.
 
 Propostas, `fixed`, migrations e registros históricos permanecem compatibilidade histórica. Não serão removidos nem incorporados automaticamente ao planejamento direto. O algoritmo existente será reaproveitado como mecanismo assistido acionado explicitamente para resolução de conflitos, e não como gerador automático obrigatório.
+
+### Fundação de operações — Etapa 37.1
+
+O Planning Service agora possui `planning_operations` e expõe `GET /planning/operations/{id}`. A criação de alocação aceita `Idempotency-Key` opcional; o fingerprint é calculado no backend, a unicidade é por organização e o resultado concluído é armazenado em JSON para replay. O registro de operação e o efeito da alocação são transacionados localmente. O lock transacional e as revisões existentes permanecem; não foi criado um segundo mecanismo de locking.
+
+Essa fundação não implementa Saga, conflitos persistíveis, histórico de undo/redo, IndexedDB, autenticação ou transação distribuída. `RETRYABLE_FAILURE` permite futura recuperação, mas o retry com política de backoff/jitter e a Saga participante continuam etapas posteriores.
+
+### Edição direta e diagnósticos — Etapa 37.2
+
+O Planning Service possui uma fronteira local de edição direta separada dos endpoints legados de propostas. As operações usam `planning_operations`, lock organizacional e revisões por entidade. A migration V6 adiciona `period_mode` e `allocation_diagnostics`; diagnósticos ativos são recalculados após alterações diretas de alocações e transportes e aparecem na leitura agregada da timeline.
+
+Essa solução garante atomicidade somente dentro do banco do Planning Service. Project Service e Team Service continuam sendo fontes remotas e não são alterados por chamadas sequenciais consideradas transação. Uma indisponibilidade remota rejeita a operação quando a validação estrutural é indispensável; não é convertida em disponibilidade presumida.
+
+### Completude das fontes remotas — Etapa 37.2.1
+
+As listas paginadas do Project Service e do Team Service são consumidas iterativamente com `size=100`, que é o limite permitido pelos serviços. O Planning Service valida sequência, metadados, totais, organização e identificadores únicos. Falhas em qualquer página interrompem a consulta; o chamador não recebe uma coleção parcial marcada como completa. Memberships e indisponibilidades são listas não paginadas pelos contratos atuais e permanecem consultas por recurso.
+
+Após uma edição, os diagnósticos relacionados são reconciliados localmente. Se referências estruturais foram confirmadas, mas a avaliação operacional remota falha, a alteração local pode ser confirmada com pendência `OPERATIONAL_EVALUATION_INCOMPLETE`; isso não oferece consistência distribuída e mudanças independentes nos serviços remotos exigirão reconciliação/Saga futura.
+
+### Etapa 37.3 — Saga de criação unificada
+
+O Planning Service atua como orquestrador da criação unificada em `POST /planning/projects`. O Project Service continua proprietário dos dados cadastrais e persiste `revision`, `deleted_at` e `project_operations`; o Planning Service persiste a operação principal em `planning_operations`, cria as participações e materializa diagnósticos. Cada requisição usa uma chave principal e uma chave derivada para o passo remoto.
+
+A sequência é: registrar operação local, criar o projeto idempotentemente no Project Service, persistir participações localmente, diagnosticar e concluir. Se a persistência local falhar após a criação remota, é solicitada compensação por exclusão lógica idempotente. A solução é uma Saga orquestrada por REST, não uma transação distribuída: durante falhas ou timeouts pode existir estado intermediário e a operação deve ser recuperada/reconciliada.

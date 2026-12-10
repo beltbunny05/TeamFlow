@@ -95,7 +95,7 @@ class PlanningRepositoryIntegrationTest {
                 .containsExactly("PENDING", null, null);
         assertThat(confirmed.arrivalDate()).isEqualTo(LocalDate.of(2026, 12, 7));
         assertThat(repository.exceptions(ORGANIZATION_A, allocation.id())).extracting(AllocationExceptionResponse::id).containsExactly(exception.id());
-        assertThat(jdbc.queryForObject("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1", Integer.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1", Integer.class)).isEqualTo(6);
     }
 
     @Test

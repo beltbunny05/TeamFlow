@@ -31,3 +31,5 @@ teamflow:
     allowed-origins: ${TEAMFLOW_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   organization:
     default-id: ${TEAMFLOW_DEFAULT_ORGANIZATION_ID:00000000-0000-0000-0000-000000000001}
+  operation:
+    actor: ${TEAMFLOW_OPERATION_ACTOR:development-system}

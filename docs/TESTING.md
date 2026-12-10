@@ -339,3 +339,46 @@ Resultado: 5 arquivos de teste e 42 testes aprovados; build de produção aprova
 ## Impacto da Etapa 37.0 na estratégia de testes
 
 Os testes de propostas, aprovação e `fixed` permanecem preservados como cobertura de compatibilidade histórica até a migração. Eles não devem ser interpretados como evidência de que o fluxo R01–R22 está implementado. Na migração, devem ser adaptados testes de conflito para distinguir erro estrutural de conflito operacional persistível e adicionados cenários de auto-save, idempotência, revisão obsoleta, retry, falha parcial entre microsserviços, operações coletivas e recuperação. A classificação detalhada de preservar/adaptar/substituir/descontinuar está em `docs/MIGRATION_PLAN.md`.
+
+## Etapa 37.1 — evidências da fundação de operações
+
+Foi adicionada `PlanningOperationRepositoryIntegrationTest` com PostgreSQL 16 real via Testcontainers. Os 5 cenários cobrem persistência/replay, fingerprint incompatível, transições inválidas, concorrência, rollback sem efeito, isolamento e consulta HTTP do estado. A execução conjunta com `PlanningRepositoryIntegrationTest` resultou em 8 testes aprovados, 0 falhas e 0 erros; Flyway aplicou V1–V5 em banco isolado.
+
+O runner reproduzível foi:
+
+```bash
+docker run --rm \
+  -e TESTCONTAINERS_RYUK_DISABLED=true \
+  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD/backend/planning-service:/build" \
+  -v "$HOME/.m2:/root/.m2" -w /build \
+  maven:3.9.11-eclipse-temurin-21 \
+  mvn -B -Dtest=PlanningOperationRepositoryIntegrationTest,PlanningRepositoryIntegrationTest test
+```
+
+Ryuk foi desabilitado somente no runner efêmero, conforme a estratégia documentada anteriormente; não foram removidos containers/volumes do Compose operacional. O teste não demonstra Saga nem atomicidade distribuída.
+
+### Etapa 37.2 — edição direta
+
+A classe `PlanningOperationRepositoryIntegrationTest` possui 8 testes aprovados com PostgreSQL 16/Testcontainers. A cobertura adicional verifica persistência de sobreposição como diagnóstico, replay idempotente sem duplicação, consulta e isolamento dos diagnósticos, rejeição de revisão obsoleta e transporte pendente até duração manual. A migration isolada aplica V1–V6.
+
+Resultado da suíte direcionada: 8 testes, 0 falhas e 0 erros. A suíte Planning completa teve 37 testes aprovados. O resultado não demonstra coordenação distribuída nem completude acima dos limites atuais dos clientes remotos.
+
+### Etapa 37.2.1 — paginação, completude e reconciliação
+
+Os clientes paginados usam no máximo 100 registros por requisição e percorrem `page=0..totalPages-1`. O resultado só é aceito quando sequência, tamanho, totais, organização e identificadores únicos são consistentes. Falha em qualquer página, duplicidade ou metadado inconsistente causa erro explícito.
+
+`RemotePaginationTest` cobre 101/250 registros, conjunto vazio, página curta, duplicidade, metadados incompletos, falha na segunda página e isolamento organizacional. O cenário de benchmark mede localmente 40, 100 e 250 registros, quantidade de páginas/chamadas, tempo e completude; os valores devem ser registrados como medições experimentais, não como metas.
+
+Medição executada no runner Maven/Testcontainers: 40 registros, 1 página e 1 chamada em 70 ms; 100 registros, 1 página e 1 chamada em 47 ms; 250 registros, 3 páginas e 3 chamadas em 134 ms. O cenário usa servidor HTTP local sintético, não representa latência de rede ou produção.
+
+Edições e exclusões reconciliam compromissos relacionados. Falhas remotas após a validação estrutural produzem estado explícito `INCOMPLETE`/`OPERATIONAL_EVALUATION_INCOMPLETE`; falhas estruturais continuam revertendo a transação. Memberships e indisponibilidades permanecem sem paginação por limitação contratual.
+
+Ainda não há versionamento explícito de projetos, Saga entre bancos, contratos batch para memberships/indisponibilidades ou reconciliação distribuída de alterações originadas em Team/Project.
+
+## Etapa 37.3 — Saga e versionamento
+
+Project Service: 6 testes aprovados, incluindo migration V3, replay da criação com a mesma chave, atualização com `If-Match` e rejeição de revisão obsoleta. Planning Service: compilação limpa aprovada e suíte existente com 44 testes aprovados.
+
+Ainda não foi executado um teste distribuído com Project Service e Planning Service reais, nem uma matriz completa de interrupções durante cada passo da Saga. Portanto, a atomicidade distribuída, a recuperação após reinicialização, retry com backoff e compensação sob concorrência permanecem não validadas experimentalmente. O contrato implementado tenta compensação lógica, mas não deve ser classificado como garantia distribuída completa.

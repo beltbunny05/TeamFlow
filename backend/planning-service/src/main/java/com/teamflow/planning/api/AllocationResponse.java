@@ -3,7 +3,7 @@ import java.time.LocalDate; import java.time.OffsetDateTime; import java.util.Li
 public record AllocationResponse(UUID id, UUID organizationId, UUID projectId, String resourceType,
                                  UUID resourceId, LocalDate startDate, LocalDate endDate, boolean fixed,
                                  String status, OffsetDateTime createdAt, OffsetDateTime updatedAt, long revision,
-                                 List<UUID> memberIds) {
+                                 List<UUID> memberIds, String periodMode) {
     public AllocationResponse(UUID id, UUID organizationId, UUID projectId, String resourceType,
                                UUID resourceId, LocalDate startDate, LocalDate endDate, boolean fixed,
                                String status, OffsetDateTime createdAt, OffsetDateTime updatedAt) {
@@ -16,5 +16,13 @@ public record AllocationResponse(UUID id, UUID organizationId, UUID projectId, S
                                String status, OffsetDateTime createdAt, OffsetDateTime updatedAt, long revision) {
         this(id, organizationId, projectId, resourceType, resourceId, startDate, endDate, fixed,
                 status, createdAt, updatedAt, revision, List.of());
+    }
+
+    public AllocationResponse(UUID id, UUID organizationId, UUID projectId, String resourceType,
+                              UUID resourceId, LocalDate startDate, LocalDate endDate, boolean fixed,
+                              String status, OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                              long revision, List<UUID> memberIds) {
+        this(id, organizationId, projectId, resourceType, resourceId, startDate, endDate, fixed,
+                status, createdAt, updatedAt, revision, memberIds, "CUSTOM");
     }
 }

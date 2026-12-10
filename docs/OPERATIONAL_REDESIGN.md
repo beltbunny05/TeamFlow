@@ -120,3 +120,32 @@ As regras anteriores de aprovação explícita para toda alteração, geração/
 ## 4. Limites desta etapa
 
 Nenhum endpoint, entidade, migration, componente, configuração ou registro foi alterado nesta etapa. O inventário e a estratégia de transição estão em `docs/MIGRATION_PLAN.md`.
+
+## 5. Decisões técnicas DT01–DT08
+
+Estas decisões foram aprovadas para a Etapa 37.1 e relacionadas às decisões funcionais:
+
+- **DT01 — Herança explícita de períodos (R05/R06):** participações futuras distinguirão `INHERITED` e `CUSTOM`; movimentação de projeto preservará posições relativas, redimensionamento ajustará somente participações herdadas e conflitos derivados serão persistidos/sinalizados quando a persistência direta estiver implementada.
+- **DT02 — Consistência distribuída (R03/R09/R14/R21):** operações futuras entre serviços usarão Saga orquestrada pelo Planning, REST, PostgreSQL, identificador único, progresso durável, idempotência, recuperação, compensação e concorrência. Não haverá mensageria nesta fase; conflitos operacionais não acionam compensação e Saga não é atomicidade distribuída.
+- **DT03 — Propostas antigas (R04/R07/R22):** registros serão arquivados progressivamente, compromissos persistidos e snapshots serão preservados, propostas pendentes não serão incorporadas e o algoritmo futuro não dependerá de proposta persistente.
+- **DT04 — Compromissos fixados (R04/R06/R07):** `fixed` será preservado temporariamente como histórico, mas sua influência operacional será eliminada progressivamente sem exclusões destrutivas nem remoção do controle técnico de concorrência.
+- **DT05 — Usuário provisório (R09/R10/R19):** operações usarão identidade técnica definida pelo backend enquanto não houver autenticação; o frontend não poderá escolher arbitrariamente o responsável. Login provisório não será criado nesta etapa.
+- **DT06 — Horizonte do algoritmo (R07):** resolução localizada primeiro; ampliação somente por solicitação, priorizando conflito selecionado, ausência de novos conflitos, prazos, projetos afetados, equipes originais, datas e deslocamentos.
+- **DT07 — Histórico por intenção (R10/R15):** cada ação deliberada será uma operação lógica; movimentos coletivos, exclusões e aplicações serão agrupados. Undo/redo futuro gerará operações inversas sem apagar auditoria.
+- **DT08 — Recuperação e idempotência (R09/R10/R20):** servidor PostgreSQL e chave idempotente serão a base; IndexedDB, retry com backoff/jitter e recuperação local ficam para etapa posterior. Não haverá offline completo; conflitos operacionais serão persistíveis e erros estruturais continuarão rejeitados.
+
+DT01, DT02, DT03, DT04, DT05, DT06, DT07 e DT08 estão aprovadas como direção técnica. A implementação parcial da Etapa 37.1 está documentada em `docs/MIGRATION_PLAN.md`; decisões futuras não devem ser inferidas a partir desta fundação.
+
+## 6. Etapa 37.2 — edição direta e diagnósticos
+
+Foi implementado um fluxo separado de operações diretas no Planning Service, sem remover os contratos legados de propostas. Operações estruturalmente válidas podem ser salvas com `SAVED_WITH_CONFLICTS`; conflitos operacionais não provocam rollback. A tabela `allocation_diagnostics` materializa diagnósticos ativos por alocação, com código, categoria, severidade, projeto, recurso, intervalo, compromissos relacionados e revisão.
+
+`period_mode` distingue `INHERITED` e `CUSTOM`. Dados existentes são migrados conservadoramente como `CUSTOM`. O atributo histórico `fixed` permanece preservado e não bloqueia o fluxo direto. Revisões explícitas protegem alterações de alocações e transportes; o lock por organização e as transações locais existentes permanecem.
+
+Não foram implementadas Saga, alterações coordenadas no Project Service/Team Service, criação unificada, autenticação, recuperação local, undo/redo ou resolução contextual do algoritmo.
+
+## 7. Etapa 37.3 — criação unificada e Saga
+
+O contrato `POST /planning/projects` centraliza a intenção de criar um projeto e suas participações, mantendo a propriedade cadastral no Project Service e a propriedade operacional no Planning Service. A chave da operação principal é registrada em `planning_operations`; o passo remoto usa chave derivada e o Project Service persiste `project_operations`. Projetos sem recursos são aceitos como pendência.
+
+A compensação disponível é exclusão lógica idempotente do projeto criado quando a persistência local das participações falha. A compensação não é acionada por conflito operacional. Como não há mensageria, XA/2PC ou executor persistente nesta etapa, timeout, reinicialização e falha da própria compensação ainda exigem recuperação operacional futura. A implementação não declara atomicidade distribuída.

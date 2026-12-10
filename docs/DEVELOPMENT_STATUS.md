@@ -568,6 +568,24 @@ A direção aprovada passa a ser edição direta com salvamento automático, per
 
 O plano revisado antecipa versionamento, idempotência, estados de sincronização, revalidação e tratamento de falhas distribuídas antes da remoção da UI antiga ou da implementação de drag-and-drop. A autenticação continua ausente; `X-Organization-Id` permanece contexto temporário de desenvolvimento.
 
+## Etapa 37.1 — Fundação de persistência, versionamento e idempotência
+
+Implementada migration aditiva `V5__planning_operations.sql` no Planning Service, sem editar migrations anteriores. A tabela registra organização, ator técnico definido pelo backend, tipo, chave idempotente, fingerprint, correlação, estados, resultado e falhas.
+
+`POST /planning/allocations` aceita `Idempotency-Key` opcional e retorna `X-Operation-Id`; `GET /planning/operations/{id}` consulta o estado com isolamento organizacional. Repetições equivalentes reutilizam o resultado; payload incompatível é rejeitado; concorrência usa unicidade PostgreSQL e `SELECT ... FOR UPDATE`. O efeito da criação e a conclusão da operação compartilham transação local.
+
+Não foram implementadas nesta etapa: persistência de conflitos operacionais, Saga, alterações de períodos, remoção de propostas/fixed, IndexedDB, retry com backoff/jitter, undo/redo ou autenticação.
+
+Validação: migration e 8 testes de integração Planning com PostgreSQL/Testcontainers aprovados (4 novos da fundação e 4 existentes); compilação Maven do Planning aprovada. A suíte frontend não foi alterada nesta etapa e permanece com 42 testes aprovados anteriormente.
+
+## Etapa 37.2 — edição direta e persistência de conflitos
+
+Implementada migration aditiva V6 com `period_mode` (`INHERITED`/`CUSTOM`) e `allocation_diagnostics`. O novo fluxo direto do Planning Service permite criar, alterar e cancelar alocações e transportes usando idempotência e revisão explícita. Conflitos operacionais são materializados e retornados como `SAVED_WITH_CONFLICTS`; o fluxo antigo de propostas permanece compatível e não foi removido.
+
+Foram adicionados diagnósticos recuperáveis por allocation e integrados à resposta agregada da timeline. O fingerprint agora inclui tipo da operação, alvo, precondições e payload normalizado. `fixed` permanece histórico e não bloqueia a edição direta.
+
+Validação concluída para o Planning: 37 testes aprovados, incluindo 8 testes de operações diretas/diagnósticos e Flyway V1–V6 em PostgreSQL isolado. Não foram implementados Saga, alterações coordenadas entre microsserviços, criação unificada, autenticação, IndexedDB ou undo/redo.
+
 ## Correções complementares — Etapa 36.4.4.1
 
 Foi corrigida a sidebar sticky. A causa era o item de grid ocupar a altura da linha inteira por possuir somente `min-height: 100vh`; como não havia altura máxima nem rolagem própria, o sticky não permanecia efetivamente visível durante a rolagem do conteúdo principal. A sidebar agora usa viewport próprio (`height`/`max-height: 100vh`), `align-self: start`, rolagem vertical interna e bloqueio de overflow horizontal, sem `position: fixed` e sem alterar o fluxo da navegação ou a preferência persistida.
@@ -575,3 +593,21 @@ Foi corrigida a sidebar sticky. A causa era o item de grid ocupar a altura da li
 Também foi corrigida a cascata do seletor de densidade. O estilo anterior só alcançava selects descendentes de `.timeline-visual-controls`, mas a densidade está em grupo próprio. O controle agora usa o `Select` reutilizável, indicador Tabler, tokens de tipografia/superfície/borda e mantém a alteração funcional de `compact`, `balanced` e `spacious`.
 
 Validação: suíte frontend com 5 arquivos e 42 testes aprovados; build Vite de produção aprovado; `git diff --check` aprovado. Não há navegador automatizado disponível neste ambiente, portanto a confirmação visual final de sticky, rolagem interna e aparência nativa substituída permanece pendente de execução manual.
+
+## Etapa 37.2.1 — completude e confiabilidade operacional
+
+Implementada paginação completa nos clientes do Project Service e Team Service para projetos, equipes e funcionários. Cada página usa `size=100`, valida sequência, metadados, total, organização e duplicidade; falhas posteriores ou respostas inconsistentes interrompem a consulta. A cobertura HTTP local inclui conjunto vazio, página curta, 101 e 250 registros, falha na segunda página, metadados inconsistentes, duplicidade e isolamento.
+
+Diagnósticos relacionados são reconciliados após edição e exclusão. Falhas remotas após a validação estrutural produzem `SAVED_WITH_INCOMPLETE_EVALUATION` com pendência persistida, sem falsa indicação de disponibilidade. O log de exclusão direta preserva estado anterior e posterior.
+
+Validação: suíte Planning completa com 44 testes aprovados, incluindo PostgreSQL/Testcontainers; teste de paginação com 7 testes aprovados; compilação Maven limpa aprovada. O benchmark HTTP mede 40, 100 e 250 registros. Permanecem chamadas individuais de memberships/indisponibilidades, limitações de consistência distribuída e versionamento de projetos reservado à Etapa 37.3.
+
+Medição registrada: 40 registros/1 página/1 chamada/70 ms; 100/1/1/47 ms; 250/3/3/134 ms, em HTTP local sintético. Os testes dos demais serviços também passaram: Identity 1, Team 5 e Project 5.
+
+## Etapa 37.3 — fundação da Saga de criação unificada
+
+Implementados no Project Service: migration V3 com `revision`, `deleted_at` e `project_operations`; replay idempotente de criação; atualização versionada com `If-Match`; exclusão lógica e restauração idempotentes. O Planning Service passou a expor `POST /planning/projects`, que cria o projeto remoto, persiste participações locais, avalia diagnósticos e tenta compensação lógica idempotente em falha local.
+
+A operação usa `planning_operations` como registro principal e chaves derivadas para os passos remotos. A solução não oferece atomicidade distribuída, executor persistente, retry com backoff ou recuperação automática após reinicialização; essas lacunas permanecem explicitamente documentadas. A alteração coordenada de períodos/localidades e a edição unificada completa ainda dependem de extensão posterior da Saga.
+
+Validação parcial: Project Service com 6 testes aprovados, incluindo replay idempotente e rejeição de revisão obsoleta; Planning Service compilado e suíte anterior com 44 testes aprovada. O cenário integrado real entre Project e Planning ainda não foi executado nesta etapa.

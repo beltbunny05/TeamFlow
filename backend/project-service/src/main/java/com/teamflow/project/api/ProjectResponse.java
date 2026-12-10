@@ -24,6 +24,8 @@ public record ProjectResponse(
         String priority,
         boolean continuousExecution,
         Integer desiredPeople,
+        long revision,
+        OffsetDateTime deletedAt,
         OffsetDateTime createdAt,
         OffsetDateTime updatedAt
 ) {

@@ -493,3 +493,17 @@ Não há cálculo de produtividade, estimativa de distância, GPS, autenticaçã
 ## 16. Transição operacional aprovada — Etapa 37.0
 
 As regras anteriores sobre confirmação, propostas, compromissos fixados e conflitos bloqueantes permanecem preservadas para histórico e compatibilidade. A direção vigente para a migração é R01–R22: conflitos operacionais poderão ser persistidos, mas datas inválidas, referências inexistentes, violações de organização e falta de autorização continuam rejeitadas. A alteração normativa só deve ser aplicada por etapa autorizada, com contratos e testes correspondentes; não inferir a nova persistência no código atual.
+
+## Etapa 37.2 — aplicação controlada de R20
+
+O fluxo de edição direta distingue validação estrutural de diagnóstico operacional. Alocações e transportes estruturalmente válidos podem ser salvos com sobreposições, indisponibilidades, transporte pendente ou outras incompatibilidades representadas em `allocation_diagnostics`. Esses diagnósticos não são equivalentes a autorização, disponibilidade ou execução real.
+
+Datas inválidas, referências inexistentes, referências de outra organização, revisão obsoleta e falhas indispensáveis de comunicação continuam rejeitando a operação. O fluxo legado de propostas mantém sua semântica anterior durante a transição e não deve ser interpretado como implementação de R20.
+
+### Completude e diagnóstico — Etapa 37.2.1
+
+Uma consulta remota incompleta não pode fundamentar uma conclusão de disponibilidade ou ausência de conflito. A avaliação é completa somente após todas as páginas necessárias e dados dependentes disponíveis. Falhas posteriores à validação estrutural resultam em pendência operacional explícita; falhas indispensáveis à integridade estrutural rejeitam a operação sem alteração parcial.
+
+### Criação unificada — Etapa 37.3
+
+A criação unificada preserva o projeto como entidade cadastral do Project Service e as participações como entidades do Planning Service. Projetos sem recursos são estruturalmente válidos e permanecem como pendência operacional. Conflitos não acionam compensação. Falhas técnicas na persistência das participações podem acionar exclusão lógica compensatória do projeto, condicionada à identidade da operação e à revisão remota; se a compensação falhar, a operação permanece recuperável e não é apresentada como concluída.

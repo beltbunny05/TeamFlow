@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.teamflow.planning.api.*;
 import com.teamflow.planning.client.*;
 import com.teamflow.planning.repository.PlanningRepository;
+import com.teamflow.planning.repository.OperationalDiagnosticRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -18,13 +20,21 @@ public class TimelineService {
     private final ObjectMapper mapper;
     private final ProjectClient projects;
     private final TeamClient teams;
+    private final OperationalDiagnosticRepository diagnostics;
 
     public TimelineService(PlanningRepository repository, ObjectMapper mapper,
                            ProjectClient projects, TeamClient teams) {
+        this(repository, mapper, projects, teams, null);
+    }
+
+    @Autowired
+    public TimelineService(PlanningRepository repository, ObjectMapper mapper,
+                           ProjectClient projects, TeamClient teams, OperationalDiagnosticRepository diagnostics) {
         this.repository = repository;
         this.mapper = mapper;
         this.projects = projects;
         this.teams = teams;
+        this.diagnostics = diagnostics;
     }
 
     public TimelineResponse read(UUID organizationId, LocalDate from, LocalDate to, UUID proposalId) {
@@ -90,7 +100,14 @@ public class TimelineService {
         List<TimelineAllocation> proposalAllocationView = proposalAllocations.stream().map(item -> proposalAllocation(item, membershipsByTeam)).toList();
         List<TimelineTransport> transportView = confirmedTransports.stream().map(t -> transport(t, "CONFIRMED")).toList();
         List<TimelineTransport> proposalTransportView = proposalTransports.stream().map(this::proposalTransport).toList();
-        List<TimelineIssue> issues = proposalItems.stream().filter(this::isIssue).map(this::issue).toList();
+        List<TimelineIssue> issues = new ArrayList<>(proposalItems.stream().filter(this::isIssue).map(this::issue).toList());
+        if (diagnostics != null) {
+            Set<UUID> visibleAllocations = confirmed.stream().map(AllocationResponse::id).collect(Collectors.toSet());
+            diagnostics.activeForOrganization(organizationId).stream().filter(d -> visibleAllocations.contains(d.allocationId()))
+                    .filter(d -> d.startDate() == null || intersects(d.startDate(), d.endDate(), from, to))
+                    .map(d -> new TimelineIssue(d.id(), "PLANNING_PENDING".equals(d.severity()) ? "PENDING" : "ALERT", d.code(), d.description(), d.projectId(), d.resourceId(), d.relatedCommitmentIds(), "DIRECT"))
+                    .forEach(issues::add);
+        }
 
         return new TimelineResponse(organizationId, from, to, proposal == null ? "CONFIRMED" : "PROPOSAL",
                 proposal == null ? null : new TimelineProposal(proposal.id(), proposal.version(), proposal.status(), proposal.baseRevision()),

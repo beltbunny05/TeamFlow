@@ -9,8 +9,12 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.Map;
 
 @Component
 public class ProjectClient {
@@ -40,17 +44,44 @@ public class ProjectClient {
         }
     }
 
+    public RemoteProject create(UUID organizationId, Map<String, Object> request, String idempotencyKey, UUID correlationId) {
+        try {
+            return client.post().uri("/projects").header("X-Organization-Id", organizationId.toString()).header("Idempotency-Key", idempotencyKey)
+                    .header("X-Correlation-Id", correlationId.toString()).body(request).retrieve().body(RemoteProject.class);
+        } catch (RestClientResponseException exception) { throw dependency("Project Service returned " + exception.getStatusCode(), exception); }
+        catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
+    }
+
+    public RemoteProject delete(UUID organizationId, UUID projectId, String idempotencyKey, UUID correlationId, long revision) {
+        try {
+            return client.delete().uri("/projects/{id}", projectId).header("X-Organization-Id", organizationId.toString())
+                    .header("Idempotency-Key", idempotencyKey).header("X-Correlation-Id", correlationId.toString())
+                    .header("If-Match", Long.toString(revision)).retrieve().body(RemoteProject.class);
+        } catch (RestClientResponseException exception) { throw dependency("Project Service returned " + exception.getStatusCode(), exception); }
+        catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
+    }
+
     public List<RemoteProject> list(UUID organizationId) {
         try {
-            ProjectPage page = client.get().uri(uriBuilder -> uriBuilder.path("/projects")
-                            .queryParam("page", 0).queryParam("size", 100).build())
-                    .header("X-Organization-Id", organizationId.toString()).retrieve()
-                    .body(new ParameterizedTypeReference<ProjectPage>() {});
-            if (page == null || page.content() == null) return List.of();
-            if (page.content().stream().anyMatch(project -> !organizationId.equals(project.organizationId()))) {
-                throw new RemoteReferenceNotFoundException("Project response crossed organization boundary");
-            }
-            return page.content();
+            List<RemoteProject> result = new ArrayList<>();
+            Set<UUID> seen = new HashSet<>();
+            int pageNumber = 0;
+            int totalPages;
+            long totalElements;
+            do {
+                ProjectPage page = page(pageNumber, organizationId);
+                validatePage(page, pageNumber, "projects");
+                totalPages = page.totalPages(); totalElements = page.totalElements();
+                for (RemoteProject project : page.content()) {
+                    if (!organizationId.equals(project.organizationId())) throw new RemoteReferenceNotFoundException("Project response crossed organization boundary");
+                    if (!seen.add(project.id())) throw new RemoteDependencyException("Project response contains duplicate records across pages");
+                    result.add(project);
+                }
+                pageNumber++;
+                if (pageNumber > 1000) throw new RemoteDependencyException("Project pagination exceeded the safety limit");
+            } while (pageNumber < totalPages);
+            if (result.size() != totalElements) throw new RemoteDependencyException("Project pagination metadata is inconsistent");
+            return result;
         } catch (RestClientException exception) {
             throw dependency("Project Service is unavailable", exception);
         }
@@ -67,6 +98,18 @@ public class ProjectClient {
         return factory;
     }
 
-    private record ProjectPage(List<RemoteProject> content) {
+    private ProjectPage page(int number, UUID organizationId) {
+        return client.get().uri(uriBuilder -> uriBuilder.path("/projects").queryParam("page", number).queryParam("size", 100).build())
+                .header("X-Organization-Id", organizationId.toString()).retrieve().body(new ParameterizedTypeReference<ProjectPage>() {});
+    }
+
+    private void validatePage(ProjectPage page, int expectedPage, String resource) {
+        if (page == null || page.content() == null || page.page() != expectedPage || page.size() < 1 || page.size() > 100 || page.totalPages() < 0 || page.totalElements() < 0 || (page.totalPages() == 0 && page.totalElements() != 0) || (page.totalPages() > 0 && page.totalElements() == 0)) {
+            throw new RemoteDependencyException("Inconsistent " + resource + " pagination response");
+        }
+        if (page.content().size() > page.size()) throw new RemoteDependencyException("" + resource + " page exceeds its declared size");
+    }
+
+    private record ProjectPage(List<RemoteProject> content, int page, int size, long totalElements, int totalPages) {
     }
 }

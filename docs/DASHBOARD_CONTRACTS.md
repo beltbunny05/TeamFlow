@@ -75,3 +75,66 @@ O contrato descrito acima é o contrato histórico do fluxo de propostas e conti
 - operação composta ou estado de sincronização entre Project e Planning.
 
 Esses contratos não existem ainda. `GET /planning/timeline` continua sendo leitura do estado confirmado atual; não deve ser reinterpretado como suporte a edição direta. A análise de alternativas continua ligada a `proposalId` até que R07 tenha um contrato próprio.
+
+## Fundação de operações — Etapa 37.1
+
+### `GET /planning/operations/{operationId}`
+
+Consulta uma operação persistida no Planning Service. Exige `X-Organization-Id`; uma operação de outra organização é tratada como inexistente (`404`). Resposta real do modelo:
+
+```json
+{
+  "id": "uuid",
+  "organizationId": "uuid",
+  "operationType": "CREATE_ALLOCATION",
+  "status": "COMPLETED",
+  "correlationId": "uuid",
+  "createdAt": "2026-12-10T12:00:00Z",
+  "updatedAt": "2026-12-10T12:00:01Z",
+  "resultStatus": 200,
+  "result": { "id": "allocation-uuid" },
+  "errorCode": null,
+  "errorMessage": null
+}
+```
+
+Estados possíveis: `RECEIVED`, `PROCESSING`, `COMPLETED`, `RETRYABLE_FAILURE` e `FAILED`. O resultado só aparece após confirmação durável. O registro não expõe a chave idempotente, fingerprint ou credenciais.
+
+### Idempotência em `POST /planning/allocations`
+
+O header opcional `Idempotency-Key` identifica a operação dentro da organização; `X-Correlation-Id` é opcional para rastreabilidade. Com a chave, o Planning retorna `X-Operation-Id`. Repetição com o mesmo payload retorna o resultado original; payload incompatível retorna `409 IDEMPOTENCY_KEY_REUSED`; operação em processamento retorna `409 OPERATION_IN_PROGRESS`. O resultado mantém o corpo histórico de `AllocationResponse`.
+
+Esse contrato é uma fundação técnica e não altera ainda a rejeição de conflitos operacionais, o fluxo de propostas ou a semântica de compromissos fixados.
+
+### Edição direta — Etapa 37.2
+
+Os endpoints diretos usam `X-Organization-Id`, `Idempotency-Key` e, opcionalmente, `X-Correlation-Id`: `POST /planning/direct/allocations`, `PUT /planning/direct/allocations/{id}`, `DELETE /planning/direct/allocations/{id}`, `POST /planning/direct/transports`, `PUT /planning/direct/transports/{id}`, `DELETE /planning/direct/transports/{id}` e `GET /planning/allocations/{id}/diagnostics`.
+
+Atualizações e exclusões exigem `expectedRevision`. Uma criação ou edição pode responder `persistenceStatus` como `SAVED` ou `SAVED_WITH_CONFLICTS`, e `evaluationStatus=COMPLETE`. O campo `diagnostics` informa `code`, `category` (`CONFLICT` ou `PENDING`), `severity`, recurso, projeto, intervalo, compromissos relacionados, estado e revisão.
+
+Exemplo reduzido:
+
+```json
+{
+  "allocation": { "id": "uuid", "revision": 1, "periodMode": "CUSTOM", "fixed": false },
+  "diagnostics": [{ "code": "OVERLAPPING_ALLOCATION", "category": "CONFLICT", "severity": "BLOCKING", "state": "ACTIVE" }],
+  "persistenceStatus": "SAVED_WITH_CONFLICTS",
+  "evaluationStatus": "COMPLETE"
+}
+```
+
+Conflitos salvos são dados operacionais e não devem ser tratados pelo frontend como falha HTTP. Erros estruturais retornam `400`, referências remotas inexistentes `404`, indisponibilidade remota `503` e revisão obsoleta `409`.
+
+Uma resposta de escrita direta pode retornar `persistenceStatus: "SAVED_WITH_INCOMPLETE_EVALUATION"` e `evaluationStatus: "INCOMPLETE"` quando o compromisso estruturalmente válido foi salvo, mas uma dependência remota não permitiu concluir o diagnóstico operacional. O diagnóstico usa o código `OPERATIONAL_EVALUATION_INCOMPLETE`, categoria `PENDING` e deve ser reconciliado posteriormente. Esse estado não declara disponibilidade nem ausência de conflitos.
+
+O Planning Service consulta Project/Team em páginas de no máximo 100 elementos e somente aceita dados agregados após validar todos os metadados e registros. A ausência de uma página, falha ou inconsistência não é silenciosamente omitida. Memberships e indisponibilidades continuam seguindo os endpoints de lista existentes.
+
+### Criação unificada — Etapa 37.3
+
+`POST /planning/projects` cria o projeto cadastral e as participações em uma operação lógica.
+
+Headers obrigatórios: `X-Organization-Id` e `Idempotency-Key`; `X-Correlation-Id` é opcional. O corpo contém `identification`, período, localidade, prioridade, continuidade, quantidade desejada e `participations`, cada uma com `resourceType`, `resourceId`, `startDate`, `endDate` e `periodMode` (`INHERITED` ou `CUSTOM`).
+
+Resposta: `UnifiedProjectResponse` com `project`, `allocations`, `persistenceStatus` e `evaluationStatus`. Estados possíveis incluem `SAVED`, `SAVED_WITH_CONFLICTS`, `SAVED_WITH_PENDING` e `SAVED_WITH_INCOMPLETE_EVALUATION`. A resposta não representa atomicidade entre bancos; em caso de falha após criação remota, a compensação lógica é tentada e o `X-Operation-Id` permite recuperação.
+
+O Project Service mantém compatibilidade com `POST /projects` sem idempotência e `PUT /projects/{id}` legado. Alterações versionadas usam `Idempotency-Key` e `If-Match`; exclusão lógica usa `DELETE /projects/{id}`, e restauração usa `POST /projects/{id}/restore`, ambos com revisão esperada.

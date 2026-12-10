@@ -32,14 +32,14 @@ public class JdbcProjectRepository implements ProjectRepository {
         jdbcTemplate.update("""
                 INSERT INTO projects (id, organization_id, identification, client, description,
                     planned_start_date, planned_end_date, estimated_duration_days, competencies,
-                    qualifications, localities, services, priority, continuous_execution, desired_people, created_at, updated_at)
+                    qualifications, localities, services, priority, continuous_execution, desired_people, revision, deleted_at, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb),
-                    CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?)
+                    CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?, ?, ?, ?, ?)
                 """,
                 project.id(), project.organizationId(), project.identification(), project.client(),
                 project.description(), project.plannedStartDate(), project.plannedEndDate(),
                 project.estimatedDurationDays(), json(project.competencies()), json(project.qualifications()),
-                json(project.localities()), json(project.services()), project.priority(), project.continuousExecution(), project.desiredPeople(), project.createdAt(), project.updatedAt());
+                json(project.localities()), json(project.services()), project.priority(), project.continuousExecution(), project.desiredPeople(), project.revision(), project.deletedAt(), project.createdAt(), project.updatedAt());
         return project;
     }
 
@@ -48,16 +48,16 @@ public class JdbcProjectRepository implements ProjectRepository {
         return jdbcTemplate.query("""
                 SELECT id, organization_id, identification, client, description, planned_start_date,
                     planned_end_date, estimated_duration_days, competencies, qualifications,
-                    localities, services, priority, continuous_execution, desired_people, created_at, updated_at
+                    localities, services, priority, continuous_execution, desired_people, revision, deleted_at, created_at, updated_at
                 FROM projects WHERE organization_id = ?
-                ORDER BY identification, id LIMIT ? OFFSET ?
+                AND deleted_at IS NULL ORDER BY identification, id LIMIT ? OFFSET ?
                 """, rowMapper, organizationId, size, page * size);
     }
 
     @Override
     public long count(UUID organizationId) {
         Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM projects WHERE organization_id = ?", Long.class, organizationId);
+                "SELECT COUNT(*) FROM projects WHERE organization_id = ? AND deleted_at IS NULL", Long.class, organizationId);
         return count == null ? 0 : count;
     }
 
@@ -66,8 +66,8 @@ public class JdbcProjectRepository implements ProjectRepository {
         return jdbcTemplate.query("""
                 SELECT id, organization_id, identification, client, description, planned_start_date,
                     planned_end_date, estimated_duration_days, competencies, qualifications,
-                    localities, services, priority, continuous_execution, desired_people, created_at, updated_at
-                FROM projects WHERE organization_id = ? AND id = ?
+                    localities, services, priority, continuous_execution, desired_people, revision, deleted_at, created_at, updated_at
+                FROM projects WHERE organization_id = ? AND id = ? AND deleted_at IS NULL
                 """, rowMapper, organizationId, id).stream().findFirst();
     }
 
@@ -77,14 +77,30 @@ public class JdbcProjectRepository implements ProjectRepository {
                 UPDATE projects SET identification = ?, client = ?, description = ?,
                     planned_start_date = ?, planned_end_date = ?, estimated_duration_days = ?,
                     competencies = CAST(? AS jsonb), qualifications = CAST(? AS jsonb),
-                    localities = CAST(? AS jsonb), services = CAST(? AS jsonb), priority = ?, continuous_execution = ?, desired_people = ?, updated_at = ?
-                WHERE organization_id = ? AND id = ?
+                    localities = CAST(? AS jsonb), services = CAST(? AS jsonb), priority = ?, continuous_execution = ?, desired_people = ?, revision = revision + 1, updated_at = ?
+                WHERE organization_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL
                 """,
                 project.identification(), project.client(), project.description(), project.plannedStartDate(),
                 project.plannedEndDate(), project.estimatedDurationDays(), json(project.competencies()),
                 json(project.qualifications()), json(project.localities()), json(project.services()), project.priority(), project.continuousExecution(), project.desiredPeople(),
-                project.updatedAt(), project.organizationId(), project.id());
-        return updated == 0 ? Optional.empty() : Optional.of(project);
+                project.updatedAt(), project.organizationId(), project.id(), project.revision());
+        return updated == 0 ? Optional.empty() : findById(project.organizationId(), project.id());
+    }
+
+    @Override
+    public Optional<Project> logicalDelete(UUID organizationId, UUID id, long expectedRevision) {
+        int changed = jdbcTemplate.update("UPDATE projects SET deleted_at=COALESCE(deleted_at, ?), revision=revision+1, updated_at=? WHERE organization_id=? AND id=? AND revision=? AND deleted_at IS NULL", OffsetDateTime.now(), OffsetDateTime.now(), organizationId, id, expectedRevision);
+        return changed == 0 ? Optional.empty() : findIncludingDeleted(organizationId, id);
+    }
+
+    @Override
+    public Optional<Project> restore(UUID organizationId, UUID id, long expectedRevision) {
+        int changed = jdbcTemplate.update("UPDATE projects SET deleted_at=NULL, revision=revision+1, updated_at=? WHERE organization_id=? AND id=? AND revision=? AND deleted_at IS NOT NULL", OffsetDateTime.now(), organizationId, id, expectedRevision);
+        return changed == 0 ? Optional.empty() : findById(organizationId, id);
+    }
+
+    private Optional<Project> findIncludingDeleted(UUID organizationId, UUID id) {
+        return jdbcTemplate.query("SELECT id, organization_id, identification, client, description, planned_start_date, planned_end_date, estimated_duration_days, competencies, qualifications, localities, services, priority, continuous_execution, desired_people, revision, deleted_at, created_at, updated_at FROM projects WHERE organization_id=? AND id=?", rowMapper, organizationId, id).stream().findFirst();
     }
 
     private Project mapRow(ResultSet resultSet, int rowNum) throws SQLException {
@@ -106,7 +122,7 @@ public class JdbcProjectRepository implements ProjectRepository {
                 readList(resultSet.getString("services"), objectMapper.getTypeFactory()
                         .constructCollectionType(List.class, ProjectServiceItem.class)),
                 resultSet.getString("priority"), resultSet.getBoolean("continuous_execution"),
-                (Integer) resultSet.getObject("desired_people"),
+                (Integer) resultSet.getObject("desired_people"), resultSet.getLong("revision"), resultSet.getObject("deleted_at", OffsetDateTime.class),
                 resultSet.getObject("created_at", OffsetDateTime.class),
                 resultSet.getObject("updated_at", OffsetDateTime.class));
     }

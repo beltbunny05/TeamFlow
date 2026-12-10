@@ -6,14 +6,24 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.teamflow.planning.api.*;
 import com.teamflow.planning.client.*;
+import com.teamflow.planning.exception.IdempotencyKeyConflictException;
+import com.teamflow.planning.exception.OperationFailedException;
+import com.teamflow.planning.exception.OperationInProgressException;
 import com.teamflow.planning.repository.PlanningRepository;
+import com.teamflow.planning.repository.PlanningOperationRepository;
+import com.teamflow.planning.repository.OperationalDiagnosticRepository;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -24,27 +34,331 @@ public class PlanningService {
     private final ObjectMapper mapper;
     private final ProjectClient projects;
     private final TeamClient teams;
+    private final PlanningOperationRepository operations;
+    private final OperationalDiagnosticRepository diagnostics;
+    private final TransactionTemplate transactionTemplate;
+    private final String operationActor;
 
     public PlanningService(PlanningRepository repo, ObjectMapper mapper) {
-        this(repo, mapper, null, null);
+        this(repo, mapper, null, null, null, null, null, "development-system");
+    }
+
+    public PlanningService(PlanningRepository repo, ObjectMapper mapper, ProjectClient projects, TeamClient teams) {
+        this(repo, mapper, projects, teams, null, null, null, "development-system");
     }
 
     @Autowired
-    public PlanningService(PlanningRepository repo, ObjectMapper mapper, ProjectClient projects, TeamClient teams) {
+    public PlanningService(PlanningRepository repo, ObjectMapper mapper, ProjectClient projects, TeamClient teams,
+                           PlanningOperationRepository operations, OperationalDiagnosticRepository diagnostics,
+                           PlatformTransactionManager transactionManager,
+                           @Value("${teamflow.operation.actor:development-system}") String operationActor) {
         this.repo = repo;
         this.mapper = mapper;
         this.projects = projects;
         this.teams = teams;
+        this.operations = operations;
+        this.diagnostics = diagnostics;
+        this.transactionTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
+        this.operationActor = operationActor;
+    }
+
+    public DirectAllocationResponse createDirect(UUID org, DirectAllocationRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        DirectAllocationRequest normalized = normalizeDirect(request);
+        return executeOperation(org, "CREATE_DIRECT_ALLOCATION", idempotencyKey, correlationId, normalized, DirectAllocationResponse.class, () -> {
+            repo.lockOrganization(org);
+            validateReferences(org, new AllocationRequest(normalized.projectId(), normalized.resourceType(), normalized.resourceId(), normalized.startDate(), normalized.endDate(), false));
+            AllocationResponse allocation = repo.saveAllocation(org, new AllocationRequest(normalized.projectId(), normalized.resourceType(), normalized.resourceId(), normalized.startDate(), normalized.endDate(), false), snapshotMembers(org, new AllocationRequest(normalized.projectId(), normalized.resourceType(), normalized.resourceId(), normalized.startDate(), normalized.endDate(), false)), normalized.normalizedPeriodMode());
+            DirectAllocationResponse result = refreshDiagnostics(org, allocation);
+            refreshRelatedDiagnostics(org, result.diagnostics());
+            return result;
+        });
+    }
+
+    public UnifiedProjectResponse createUnified(UUID org, UnifiedProjectRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        if (request == null || request.plannedEndDate().isBefore(request.plannedStartDate())) throw new IllegalArgumentException("Project period is invalid");
+        UnifiedProjectRequest normalized = request;
+        return executeOperation(org, "CREATE_UNIFIED_PROJECT", idempotencyKey, correlationId, normalized, UnifiedProjectResponse.class, () -> {
+            repo.lockOrganization(org);
+            UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
+            Map<String, Object> projectPayload = new LinkedHashMap<>();
+            projectPayload.put("identification", normalized.identification()); projectPayload.put("client", normalized.client()); projectPayload.put("description", normalized.description());
+            projectPayload.put("plannedStartDate", normalized.plannedStartDate()); projectPayload.put("plannedEndDate", normalized.plannedEndDate()); projectPayload.put("estimatedDurationDays", normalized.estimatedDurationDays());
+            projectPayload.put("priority", normalized.priority()); projectPayload.put("continuousExecution", normalized.continuousExecution()); projectPayload.put("desiredPeople", normalized.desiredPeople());
+            projectPayload.put("localities", normalized.localities() == null ? List.of() : normalized.localities().stream().map(value -> Map.of("identification", value.identification())).toList());
+            RemoteProject project = requireProjects().create(org, projectPayload, idempotencyKey + ":project", correlation);
+            List<AllocationResponse> allocations = new ArrayList<>();
+            try {
+                for (UnifiedProjectRequest.UnifiedParticipation participation : Optional.ofNullable(normalized.participations()).orElse(List.of())) {
+                    String type = normalizeType(participation.resourceType());
+                    AllocationRequest allocationRequest = new AllocationRequest(project.id(), type, participation.resourceId(), participation.startDate(), participation.endDate(), false);
+                    validateDates(participation.startDate(), participation.endDate()); validateReferences(org, allocationRequest);
+                    AllocationResponse allocation = repo.saveAllocation(org, allocationRequest, snapshotMembers(org, allocationRequest), participation.periodMode() == null ? "INHERITED" : participation.periodMode().toUpperCase());
+                    DirectAllocationResponse evaluated = refreshDiagnostics(org, allocation); allocations.add(evaluated.allocation());
+                }
+            } catch (RuntimeException exception) {
+                requireProjects().delete(org, project.id(), idempotencyKey + ":compensation", correlation, project.revision());
+                throw exception;
+            }
+            String status = allocations.stream().anyMatch(value -> !diagnostics.active(org, value.id()).isEmpty()) ? "SAVED_WITH_CONFLICTS" : allocations.isEmpty() ? "SAVED_WITH_PENDING" : "SAVED";
+            return new UnifiedProjectResponse(project, allocations, status, "COMPLETE");
+        });
+    }
+
+    public DirectAllocationResponse updateDirect(UUID org, UUID id, DirectAllocationUpdateRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        DirectAllocationUpdateRequest normalized = normalizeDirect(request);
+        return executeOperation(org, "UPDATE_DIRECT_ALLOCATION", idempotencyKey, correlationId, Map.of("allocationId", id, "request", normalized), DirectAllocationResponse.class, () -> {
+            repo.lockOrganization(org);
+            AllocationResponse current = repo.allocation(org, id).orElseThrow(() -> new NoSuchElementException("Allocation not found"));
+            AllocationRequest allocationRequest = new AllocationRequest(normalized.projectId(), normalized.resourceType(), normalized.resourceId(), normalized.startDate(), normalized.endDate(), false);
+            validateReferences(org, allocationRequest);
+            AllocationResponse allocation = repo.updateDirectAllocation(org, id, normalized, snapshotMembers(org, allocationRequest));
+            DirectAllocationResponse result = refreshDiagnostics(org, allocation);
+            refreshRelatedDiagnostics(org, result.diagnostics());
+            return result;
+        });
+    }
+
+    public DirectAllocationResponse deleteDirect(UUID org, UUID id, DirectAllocationDeleteRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        return executeOperation(org, "DELETE_DIRECT_ALLOCATION", idempotencyKey, correlationId, Map.of("allocationId", id, "expectedRevision", request.expectedRevision()), DirectAllocationResponse.class, () -> {
+            repo.lockOrganization(org);
+            AllocationResponse current = repo.allocation(org, id).orElseThrow(() -> new NoSuchElementException("Allocation not found"));
+            Set<UUID> related = diagnostics.active(org, id).stream().flatMap(d -> d.relatedCommitmentIds().stream()).collect(Collectors.toCollection(LinkedHashSet::new));
+            repo.cancelDirectAllocation(org, id, request.expectedRevision());
+            diagnostics.clear(org, id);
+            refreshRelatedDiagnostics(org, related);
+            AllocationResponse cancelled = repo.allocation(org, id).orElseThrow();
+            ObjectNode deleteDetails = mapper.createObjectNode()
+                    .put("previousRevision", current.revision())
+                    .put("newRevision", cancelled.revision());
+            deleteDetails.set("stateBefore", mapper.valueToTree(current));
+            deleteDetails.set("stateAfter", mapper.valueToTree(cancelled));
+            repo.log(org, "DIRECT_DELETE", "ALLOCATION", id, deleteDetails);
+            return new DirectAllocationResponse(cancelled, List.of(), "SAVED", "COMPLETE");
+        });
+    }
+
+    public List<OperationalDiagnosticResponse> diagnostics(UUID org, UUID allocationId) {
+        return diagnostics == null ? List.of() : diagnostics.active(org, allocationId);
+    }
+
+    public TransportResponse createDirectTransport(UUID org, DirectTransportRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        validateDirectTransport(request.resourceType(), request.resourceId(), request.origin(), request.destination(), request.startDate(), request.durationDays());
+        return executeOperation(org, "CREATE_DIRECT_TRANSPORT", idempotencyKey, correlationId, request, TransportResponse.class, () -> {
+            repo.lockOrganization(org);
+            validateResourceReference(org, normalizeType(request.resourceType()), request.resourceId());
+            TransportResponse transport = repo.saveTransport(org, new TransportRequest(normalizeType(request.resourceType()), request.resourceId(), request.origin().trim(), request.destination().trim(), request.startDate(), request.durationDays()));
+            refreshDiagnosticsForResource(org, transport.resourceType(), transport.resourceId());
+            return transport;
+        });
+    }
+
+    public TransportResponse updateDirectTransport(UUID org, UUID id, DirectTransportUpdateRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        validateDirectTransport(request.resourceType(), request.resourceId(), request.origin(), request.destination(), request.startDate(), request.durationDays());
+        return executeOperation(org, "UPDATE_DIRECT_TRANSPORT", idempotencyKey, correlationId, Map.of("transportId", id, "request", request), TransportResponse.class, () -> {
+            repo.lockOrganization(org);
+            validateResourceReference(org, normalizeType(request.resourceType()), request.resourceId());
+            TransportResponse transport = repo.updateDirectTransport(org, id, request);
+            refreshDiagnosticsForResource(org, transport.resourceType(), transport.resourceId());
+            return transport;
+        });
+    }
+
+    public TransportResponse deleteDirectTransport(UUID org, UUID id, DirectAllocationDeleteRequest request, String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        return executeOperation(org, "DELETE_DIRECT_TRANSPORT", idempotencyKey, correlationId, Map.of("transportId", id, "expectedRevision", request.expectedRevision()), TransportResponse.class, () -> {
+            repo.lockOrganization(org);
+            TransportResponse current = repo.transport(org, id).orElseThrow(() -> new NoSuchElementException("Transport not found"));
+            repo.cancelDirectTransport(org, id, request.expectedRevision());
+            refreshDiagnosticsForResource(org, current.resourceType(), current.resourceId());
+            return repo.transport(org, id).orElseThrow();
+        });
+    }
+
+    private void validateDirectTransport(String resourceType, UUID resourceId, String origin, String destination, LocalDate startDate, Integer durationDays) {
+        validateResource(normalizeType(resourceType));
+        validateDates(startDate, startDate);
+        if (resourceId == null || origin == null || origin.isBlank() || destination == null || destination.isBlank()) throw new IllegalArgumentException("Transport resource and route are required");
+        if (origin.trim().equalsIgnoreCase(destination.trim())) throw new IllegalArgumentException("origin and destination must differ");
+        if (durationDays != null && durationDays < 1) throw new IllegalArgumentException("durationDays must be positive");
+    }
+
+    private void refreshDiagnosticsForResource(UUID org, String resourceType, UUID resourceId) {
+        for (AllocationResponse allocation : repo.allocations(org, null, resourceType, resourceId, null, null)) {
+            if (!"CANCELLED".equals(allocation.status())) refreshDiagnostics(org, allocation);
+        }
+    }
+
+    private DirectAllocationResponse refreshDiagnostics(UUID org, AllocationResponse allocation) {
+        AllocationRequest request = new AllocationRequest(allocation.projectId(), allocation.resourceType(), allocation.resourceId(), allocation.startDate(), allocation.endDate(), false);
+        List<ConflictResponse> conflicts;
+        try {
+            conflicts = conflictsExcluding(org, request, allocation.id());
+        } catch (RemoteDependencyException exception) {
+            diagnostics.replaceIncomplete(org, allocation.id(), allocation.projectId(), repo.currentRevision(org),
+                    "A avaliação operacional não foi concluída porque uma dependência remota não respondeu com dados completos.");
+            repo.log(org, "DIRECT_DIAGNOSTICS_INCOMPLETE", "ALLOCATION", allocation.id(),
+                    mapper.createObjectNode().put("evaluationStatus", "INCOMPLETE").put("reason", exception.getMessage()));
+            return new DirectAllocationResponse(allocation, diagnostics.active(org, allocation.id()), "SAVED_WITH_INCOMPLETE_EVALUATION", "INCOMPLETE");
+        }
+        diagnostics.replaceActive(org, allocation.id(), allocation.projectId(), repo.currentRevision(org), conflicts);
+        ObjectNode details = mapper.createObjectNode().put("diagnosticCount", conflicts.size()).put("evaluationStatus", conflicts.isEmpty() ? "COMPLETE" : "COMPLETE_WITH_DIAGNOSTICS");
+        repo.log(org, "DIRECT_DIAGNOSTICS_RECONCILED", "ALLOCATION", allocation.id(), details);
+        return new DirectAllocationResponse(allocation, diagnostics.active(org, allocation.id()), conflicts.isEmpty() ? "SAVED" : "SAVED_WITH_CONFLICTS", "COMPLETE");
+    }
+
+    private void refreshRelatedDiagnostics(UUID org, List<OperationalDiagnosticResponse> currentDiagnostics) {
+        refreshRelatedDiagnostics(org, currentDiagnostics.stream().flatMap(diagnostic -> diagnostic.relatedCommitmentIds().stream()).collect(Collectors.toCollection(LinkedHashSet::new)));
+    }
+
+    private void refreshRelatedDiagnostics(UUID org, Collection<UUID> relatedIds) {
+        for (UUID relatedId : relatedIds) {
+            AllocationResponse allocation = repo.allocation(org, relatedId).orElse(null);
+            if (allocation == null || "CANCELLED".equals(allocation.status())) continue;
+            AllocationRequest request = new AllocationRequest(allocation.projectId(), allocation.resourceType(), allocation.resourceId(), allocation.startDate(), allocation.endDate(), false);
+            try {
+                diagnostics.replaceActive(org, allocation.id(), allocation.projectId(), repo.currentRevision(org), conflictsExcluding(org, request, allocation.id()));
+            } catch (RemoteDependencyException exception) {
+                diagnostics.replaceIncomplete(org, allocation.id(), allocation.projectId(), repo.currentRevision(org),
+                        "A reconciliação deste compromisso depende de dados remotos que não estão disponíveis.");
+                repo.log(org, "DIRECT_DIAGNOSTICS_INCOMPLETE", "ALLOCATION", allocation.id(),
+                        mapper.createObjectNode().put("evaluationStatus", "INCOMPLETE").put("reason", exception.getMessage()));
+            }
+        }
+    }
+
+    private DirectAllocationRequest normalizeDirect(DirectAllocationRequest request) {
+        if (request == null) throw new IllegalArgumentException("Request is required");
+        AllocationRequest allocation = normalize(new AllocationRequest(request.projectId(), request.resourceType(), request.resourceId(), request.startDate(), request.endDate(), false));
+        validateDates(allocation.startDate(), allocation.endDate());
+        validatePeriodMode(request.normalizedPeriodMode());
+        return new DirectAllocationRequest(allocation.projectId(), allocation.resourceType(), allocation.resourceId(), allocation.startDate(), allocation.endDate(), request.normalizedPeriodMode());
+    }
+
+    private DirectAllocationUpdateRequest normalizeDirect(DirectAllocationUpdateRequest request) {
+        if (request == null) throw new IllegalArgumentException("Request is required");
+        AllocationRequest allocation = normalize(new AllocationRequest(request.projectId(), request.resourceType(), request.resourceId(), request.startDate(), request.endDate(), false));
+        validateDates(allocation.startDate(), allocation.endDate());
+        validatePeriodMode(request.normalizedPeriodMode());
+        if (request.expectedRevision() < 0) throw new IllegalArgumentException("expectedRevision must not be negative");
+        return new DirectAllocationUpdateRequest(allocation.projectId(), allocation.resourceType(), allocation.resourceId(), allocation.startDate(), allocation.endDate(), request.normalizedPeriodMode(), request.expectedRevision());
+    }
+
+    private void validatePeriodMode(String value) {
+        if (!Set.of("INHERITED", "CUSTOM").contains(value)) throw new IllegalArgumentException("periodMode must be INHERITED or CUSTOM");
+    }
+
+    private void requireIdempotencyKey(String value) {
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("Idempotency-Key is required for direct operations");
+        if (value.trim().length() > 200) throw new IllegalArgumentException("Idempotency-Key must have at most 200 characters");
+        if (operations == null || transactionTemplate == null || diagnostics == null) throw new IllegalStateException("Direct operation infrastructure is unavailable");
+    }
+
+    private <T> T executeOperation(UUID org, String type, String idempotencyKey, UUID correlationId, Object payload, Class<T> resultType, java.util.function.Supplier<T> action) {
+        String key = idempotencyKey.trim();
+        String fingerprint = fingerprint(mapper.createObjectNode().put("operationType", type).set("payload", mapper.valueToTree(payload)));
+        UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
+        UUID operationId = UUID.randomUUID();
+        try {
+            return transactionTemplate.execute(status -> {
+                PlanningOperationResponse operation = operations.createOrGet(org, operationActor, type, key, fingerprint, correlation, operationId);
+                if (!operations.requestFingerprint(org, operation.id()).orElseThrow().equals(fingerprint)) throw new IdempotencyKeyConflictException("Idempotency-Key was already used with a different request");
+                if ("COMPLETED".equals(operation.status())) return mapper.convertValue(operation.result(), resultType);
+                if ("PROCESSING".equals(operation.status())) throw new OperationInProgressException("Operation is already in progress");
+                if ("FAILED".equals(operation.status())) throw new OperationFailedException(operation.errorCode(), operation.errorMessage());
+                operations.markProcessing(org, operation.id());
+                T result = action.get();
+                operations.complete(org, operation.id(), 200, mapper.valueToTree(result));
+                return result;
+            });
+        } catch (IdempotencyKeyConflictException | OperationInProgressException | OperationFailedException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            recordOperationFailure(org, operationId, type, key, fingerprint, correlation, exception);
+            throw exception;
+        }
     }
 
     @Transactional
     public AllocationResponse create(UUID org, AllocationRequest request) {
+        return createInternal(org, request);
+    }
+
+    public AllocationResponse create(UUID org, AllocationRequest request, String idempotencyKey, UUID correlationId) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) return createInternal(org, request);
+        if (idempotencyKey.length() > 200) throw new IllegalArgumentException("Idempotency-Key must have at most 200 characters");
+        if (operations == null || transactionTemplate == null) return createInternal(org, request);
+        String key = idempotencyKey.trim();
+        String fingerprint = fingerprint(mapper.createObjectNode().put("operationType", "CREATE_ALLOCATION").set("payload", mapper.valueToTree(normalize(request))));
+        UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
+        UUID operationId = UUID.randomUUID();
+        try {
+            return transactionTemplate.execute(status -> {
+                PlanningOperationResponse operation = operations.createOrGet(org, operationActor, "CREATE_ALLOCATION", key, fingerprint, correlation, operationId);
+                String storedFingerprint = operations.requestFingerprint(org, operation.id()).orElseThrow();
+                if (!storedFingerprint.equals(fingerprint)) throw new IdempotencyKeyConflictException("Idempotency-Key was already used with a different request");
+                if ("COMPLETED".equals(operation.status())) return readResult(operation);
+                if ("PROCESSING".equals(operation.status())) throw new OperationInProgressException("Operation is already in progress");
+                if ("FAILED".equals(operation.status())) throw new OperationFailedException(operation.errorCode(), operation.errorMessage());
+                operations.markProcessing(org, operation.id());
+                AllocationResponse result = createInternal(org, request);
+                operations.complete(org, operation.id(), 200, mapper.valueToTree(result));
+                return result;
+            });
+        } catch (IdempotencyKeyConflictException | OperationInProgressException | OperationFailedException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            recordOperationFailure(org, operationId, "CREATE_ALLOCATION", key, fingerprint, correlation, exception);
+            throw exception;
+        }
+    }
+
+    private AllocationResponse createInternal(UUID org, AllocationRequest request) {
         AllocationRequest normalized = normalize(request);
         validateDates(normalized.startDate(), normalized.endDate());
         repo.lockOrganization(org);
         validateReferences(org, normalized);
         ensureNoUnresolved(conflicts(org, normalized));
         return repo.saveAllocation(org, normalized, snapshotMembers(org, normalized));
+    }
+
+    public PlanningOperationResponse operation(UUID org, UUID operationId) {
+        return operations == null ? null : operations.find(org, operationId).orElseThrow(() -> new NoSuchElementException("Operation not found"));
+    }
+
+    public PlanningOperationResponse operationByKey(UUID org, String idempotencyKey) {
+        return operations == null ? null : operations.findByKey(org, idempotencyKey).orElseThrow(() -> new NoSuchElementException("Operation not found"));
+    }
+
+    private AllocationResponse readResult(PlanningOperationResponse operation) {
+        if (operation.result() == null) throw new IllegalStateException("Completed operation has no result");
+        try { return mapper.treeToValue(operation.result(), AllocationResponse.class); }
+        catch (Exception exception) { throw new IllegalStateException("Completed operation has an invalid result", exception); }
+    }
+
+    private void recordOperationFailure(UUID org, UUID operationId, String type, String key, String fingerprint, UUID correlation, RuntimeException exception) {
+        if (operations == null || transactionTemplate == null) return;
+        String status = exception instanceof RemoteDependencyException ? "RETRYABLE_FAILURE" : "FAILED";
+        String code = exception instanceof RemoteDependencyException ? "REMOTE_DEPENDENCY_UNAVAILABLE" : "OPERATION_FAILED";
+        transactionTemplate.executeWithoutResult(statusResult -> operations.recordFailure(org, operationId, operationActor, type, key, fingerprint, correlation, status, code, exception.getMessage()));
+    }
+
+    private String fingerprint(AllocationRequest request) {
+        return fingerprint(mapper.valueToTree(request));
+    }
+
+    private String fingerprint(JsonNode request) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(request));
+            StringBuilder value = new StringBuilder(64);
+            for (byte item : digest) value.append(String.format("%02x", item));
+            return value.toString();
+        } catch (Exception exception) { throw new IllegalStateException("Could not fingerprint operation", exception); }
     }
 
     public List<AllocationResponse> list(UUID org, UUID project, String type, UUID resource, LocalDate from, LocalDate to) {

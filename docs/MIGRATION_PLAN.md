@@ -257,3 +257,51 @@ Cobertura estrutural de datas inválidas, organização, referências, integrida
 ## 12. Critério de prontidão para 37.1
 
 A Etapa 37.1 só deve iniciar após aprovação das perguntas que alteram contratos, especialmente R20, herança de períodos, exclusão lógica, operação composta, tratamento de propostas antigas e versionamento/idempotência. O estado atual está **documentalmente pronto para revisão**, mas não autoriza implementação automática.
+
+## 13. Implementação efetiva da Etapa 37.1
+
+As decisões DT01–DT08 foram aprovadas no início da etapa. A implementação desta etapa cobre somente a fundação de operações, sem alterar a persistência de conflitos, a Saga completa, a UI, propostas ou `fixed`.
+
+### Migration
+
+Foi criada `backend/planning-service/src/main/resources/db/migration/V5__planning_operations.sql`. A tabela `planning_operations` possui organização, identidade técnica do backend, tipo, chave idempotente, fingerprint SHA-256, correlação, estado, resultado JSON, erro e timestamps. Há unicidade `(organization_id, idempotency_key)` e índices por organização/data. Nenhuma migration anterior foi editada.
+
+### Estados e contrato
+
+Estados persistidos: `RECEIVED → PROCESSING → COMPLETED`, ou `PROCESSING → RETRYABLE_FAILURE`/`FAILED`. Transições inválidas são rejeitadas. O endpoint implementado é `GET /planning/operations/{id}`; a organização vem de `X-Organization-Id` e uma organização diferente recebe `404`. O `POST /planning/allocations` aceita opcionalmente `Idempotency-Key` e `X-Correlation-Id`; quando a chave é usada, retorna `X-Operation-Id` e o resultado permanece o mesmo JSON de alocação. O CORS do Planning expõe esses headers.
+
+### Idempotência e transação
+
+A primeira operação integrada é criação de alocação. O `PlanningOperationRepository` usa `INSERT ... ON CONFLICT DO NOTHING` e `SELECT ... FOR UPDATE`, compara fingerprint e reutiliza o resultado `COMPLETED`. Uma chave com payload diferente retorna `409 IDEMPOTENCY_KEY_REUSED`; operação concorrente aguarda o lock e reutiliza o resultado, sem duplicar alocação. A operação e o efeito da alocação são concluídos na mesma transação local. Falhas após rollback podem ser registradas como `FAILED` ou `RETRYABLE_FAILURE` em transação posterior; isso não reintroduz efeitos da operação.
+
+O responsável é `development-system`, definido no backend por `TEAMFLOW_OPERATION_ACTOR`; não é aceito um ator arbitrário do frontend. O valor é uma identidade técnica temporária e não equivale a autenticação.
+
+### Evidências
+
+`PlanningOperationRepositoryIntegrationTest` cobre migration real, resultado e replay sem duplicação, fingerprint incompatível, transições inválidas, concorrência, rollback sem efeito, isolamento por organização e consulta HTTP. `PlanningRepositoryIntegrationTest` continua aprovado com Flyway v6. O texto sobre ausência de diagnósticos refere-se ao estado anterior à Etapa 37.2; nesta etapa foram adicionados diagnósticos diretos, enquanto DT02 (Saga), DT03/DT04 (descontinuação), DT06 (algoritmo), DT07 (undo/redo) e DT08 (IndexedDB/retry) permanecem futuros.
+
+## 14. Implementação efetiva da Etapa 37.2
+
+A migration aditiva `V6__direct_planning_diagnostics.sql` adiciona `allocations.period_mode` e a tabela `allocation_diagnostics`. Registros existentes recebem `CUSTOM`; nenhuma migration anterior, proposta, snapshot ou allocation foi removida.
+
+Os contratos diretos são `POST /planning/direct/allocations`, `PUT /planning/direct/allocations/{id}`, `DELETE /planning/direct/allocations/{id}`, `POST /planning/direct/transports`, `PUT /planning/direct/transports/{id}` e `DELETE /planning/direct/transports/{id}`. Todos exigem `X-Organization-Id` e `Idempotency-Key`; alterações exigem `expectedRevision`. Diagnósticos podem ser consultados em `GET /planning/allocations/{id}/diagnostics`.
+
+O fluxo direto valida datas, referências remotas e organização, salva a operação local e recalcula diagnósticos na mesma transação. Conflitos de sobreposição, transporte pendente ou incompatibilidade operacional são retornados como dados, não como erro HTTP. Falhas remotas e referências inválidas continuam revertendo a operação. O fingerprint inclui tipo da operação, alvo, precondições e payload normalizado.
+
+A timeline agregada passou a incluir diagnósticos materializados das alocações confirmadas como `DIRECT`, sem misturar propostas. O escopo não altera a completude das listas remotas usadas pela timeline geral, que continua limitada a 100 registros e às consultas de memberships/indisponibilidades existentes.
+
+### Etapa corretiva 37.2.1 — completude e confiabilidade operacional
+
+Os clientes do Project Service e do Team Service percorrem todas as páginas usando o limite contratado de 100 registros, validando sequência, metadados, total declarado, organização e identificadores únicos. Página ausente, falha posterior, duplicidade ou metadado contraditório interrompe a operação; não há retorno silencioso de dados parciais.
+
+Após edição ou exclusão direta, diagnósticos relacionados são reconciliados. Quando a validação estrutural já foi concluída, mas uma dependência remota falha durante a avaliação operacional, o compromisso pode ser salvo com `SAVED_WITH_INCOMPLETE_EVALUATION` e pendência `OPERATIONAL_EVALUATION_INCOMPLETE`. Isso não declara disponibilidade e não constitui Saga.
+
+Memberships e indisponibilidades permanecem listas não paginadas nos contratos remotos atuais e continuam consultas por recurso. Versionamento de projetos, contratos batch e reconciliação de alterações originadas em Team/Project ficam reservados à Etapa 37.3.
+
+## Etapa 37.3 — estado de implementação
+
+Implementados: V3 aditiva no Project Service, revisão explícita de projetos, idempotência local do participante, exclusão lógica/restauração e `POST /planning/projects` com participações `INHERITED`/`CUSTOM`, diagnósticos e tentativa de compensação. Preservados os contratos legados de criação e atualização.
+
+Não implementados nesta entrega: executor persistente de recuperação, lease entre instâncias, retry configurável com backoff/jitter, edição coordenada de período/localidade, movimentação integral, redimensionamento de participações herdadas, transporte automático associado à mudança de localidade e cenário distribuído com serviços reais. Esses pontos são bloqueadores para declarar a Saga pronta para produção e devem preceder a remoção da UI legada na Etapa 37.4.
+
+Os testes de integração do Planning passaram a 37 testes; a classe de operações possui 8 testes, incluindo persistência com conflito, replay, isolamento, consulta HTTP, revisão obsoleta e transporte pendente confirmado manualmente. Saga, coordenação distribuída, criação unificada e recuperação local permanecem reservadas para etapas posteriores.
