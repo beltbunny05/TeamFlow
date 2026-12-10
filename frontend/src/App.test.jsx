@@ -38,6 +38,8 @@ describe('workspace navigation', () => {
     unmount()
     render(<App />)
     expect(screen.getByRole('complementary')).toHaveAttribute('data-sidebar-mode', 'compact')
+    expect(screen.getByText('TF')).toBeInTheDocument()
+    expect(screen.getByText('TeamFlow')).toBeInTheDocument()
   })
 
   it('preserves navigation through the existing hash-based mechanism', () => {

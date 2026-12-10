@@ -39,7 +39,15 @@ Os componentes estruturais da timeline ficam na feature de planejamento, em `fro
 
 O motor geométrico continua separado da apresentação. A timeline usa `dateToGeometry`, `transportGeometry` e `generatePeriods`, mantém barras acessíveis por foco e título, e não detecta conflitos nem altera regras de negócio. Foram implementados apenas leitura, sobreposição visual, conflitos explicitamente retornados, transportes pendentes e estados de carregamento/erro/vazio.
 
-Não foram implementados drag-and-drop, resize, histórico, rascunhos, alternativas, seleção múltipla, navegação temporal, densidade configurável ou visões de equipes/funcionários. A validação visual em navegador real continua pendente quando houver um browser disponível no ambiente.
+Não foram implementados drag-and-drop, resize, histórico, rascunhos, alternativas, seleção múltipla, navegação temporal ou edição da timeline. A validação visual em navegador real continua pendente quando houver um browser disponível no ambiente.
+
+## Timeline compartilhada — Etapa 36.4.4
+
+`TimelinePanel` mantém o carregamento e as preferências; `TimelineView` compartilha calendário, grid, cabeçalho, rolagem, zoom, densidade, coluna redimensionável, barras, transportes e estados. A transformação `buildRows` altera somente agrupamento e contexto de apresentação para Projetos, Equipes e Funcionários.
+
+As chaves das linhas combinam a visão com o identificador estável do recurso. As chaves das alocações combinam a visão com o identificador da alocação, evitando confusão quando o mesmo compromisso aparece em perspectivas diferentes. Nenhum componente calcula disponibilidade, composição ou conflito de negócio.
+
+As três visões estão implementadas em leitura. Drag-and-drop, resize de alocações, seleção múltipla, rascunhos, histórico, painel definitivo de conflitos e edição permanecem pendentes.
 
 ## Execução
 

@@ -35,13 +35,13 @@ const MIN_DAY_WIDTH = 48
 const MAX_DAY_WIDTH = 120
 const MIN_RESOURCE_WIDTH = 180
 const MAX_RESOURCE_WIDTH = 360
-const MIN_TIMELINE_HEIGHT = 400
 const PREFERENCE_KEY = 'teamflow.timeline.preferences'
 const DENSITIES = {
   compact: { rowHeight: 30, barHeight: 30, padding: 0 },
   balanced: { rowHeight: 44, barHeight: 28, padding: 8 },
   spacious: { rowHeight: 60, barHeight: 36, padding: 12 },
 }
+const VIEWS = { projects: 'Projetos', teams: 'Equipes', employees: 'Funcionários' }
 const PALETTE = [
   ['var(--project-blue-surface)', 'var(--project-blue-rail)'],
   ['var(--project-turquoise-surface)', 'var(--project-turquoise-rail)'],
@@ -81,6 +81,7 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreat
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
   const [preferences, setPreferences] = useState(readPreferences)
+  const [view, setView] = useState('projects')
   const [positionRequest, setPositionRequest] = useState(null)
   const scrollRef = useRef(null)
   const initialPositioned = useRef(false)
@@ -111,45 +112,43 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreat
   return <section className="timeline-panel" aria-labelledby="planning-timeline-title">
     <div className="timeline-panel-heading">
       <div>
-        <h2 id="planning-timeline-title">Projetos</h2>
+        <h2 id="planning-timeline-title">{VIEWS[view]}</h2>
       </div>
       <span className="timeline-source"><IconCalendarEvent size={16} aria-hidden="true" /> Planejamento confirmado</span>
     </div>
-    <TimelineControls preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} onCreateAllocation={onCreateAllocation} />
+    <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} onCreateAllocation={onCreateAllocation} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
 
-export function TimelineControls({ preferences, onPreference, onReset, onToday, onLocate, hasCommitment, onCreateAllocation }) {
+export function TimelineControls({ view = 'projects', onViewChange, preferences, onPreference, onReset, onToday, onLocate, hasCommitment, onCreateAllocation }) {
   return <div className="timeline-controls" aria-label="Controles da timeline">
-    <div className="timeline-control-group">
+    <div className="timeline-control-group timeline-temporal-controls">
       {onCreateAllocation && <Button icon={IconPlus} onClick={onCreateAllocation}>Criar</Button>}
       <Button variant="secondary" onClick={onToday}>Hoje</Button>
       <Button variant="auxiliary" disabled={!hasCommitment} onClick={onLocate} icon={IconCrosshair}>Localizar compromisso</Button>
     </div>
-    <div className="timeline-control-group timeline-visual-controls">
-      <label>Densidade<select aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></select></label>
-      <span className="timeline-zoom-control"><span>Zoom</span><IconButton icon={IconMinus} label="Diminuir zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth - 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth <= MIN_DAY_WIDTH} /><span className="timeline-zoom-value">{preferences.dayWidth}px</span><IconButton icon={IconPlus} label="Aumentar zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth + 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth >= MAX_DAY_WIDTH} /></span>
-      <Button variant="ghost" onClick={onReset} icon={IconRefresh}>Restaurar</Button>
-    </div>
+    <div className="timeline-control-group timeline-view-control"><div className="timeline-view-tabs" role="tablist" aria-label="Visão do planejamento">{Object.entries(VIEWS).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-active' : ''} onClick={() => onViewChange?.(id)}>{label}</button>)}</div></div>
+    <div className="timeline-control-group timeline-density-control"><label>Densidade<select aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></select></label></div>
+    <div className="timeline-control-group timeline-zoom-control"><span>Zoom</span><IconButton icon={IconMinus} label="Diminuir zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth - 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth <= MIN_DAY_WIDTH} /><span className="timeline-zoom-value">{preferences.dayWidth}px</span><IconButton icon={IconPlus} label="Aumentar zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth + 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth >= MAX_DAY_WIDTH} /></div>
+    <div className="timeline-control-group timeline-restore-control"><Button variant="ghost" onClick={onReset} icon={IconRefresh}>Restaurar</Button></div>
   </div>
 }
 
-export function TimelineView({ data, timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
   const periods = useMemo(() => (from && to ? generatePeriods({ from, to }) : []), [from, to])
   const today = todayIso(timezone)
-  const projects = data?.projects || []
   const allocations = data?.allocations || []
   const transports = data?.transports || []
   const issues = data?.issues || []
   const densityConfig = DENSITIES[density] || DENSITIES.compact
-  const resourceNames = useMemo(() => new Map([...(data?.teams || []).map((item) => [item.id, item.identification]), ...(data?.employees || []).map((item) => [item.id, item.identification])]), [data?.employees, data?.teams])
+  const rowData = useMemo(() => buildRows(view, data), [data, view])
   const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
   const lastPositionToken = useRef(null)
 
@@ -180,14 +179,14 @@ export function TimelineView({ data, timezone = TIMEZONE, density = 'compact', d
       <div className="timeline-canvas" style={gridStyle}>
         <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
         <div className="timeline-body">
-          {transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
-          {projects.map((project) => <ProjectRow key={project.id} project={project} allocations={allocations} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} resourceNames={resourceNames} />)}
-          {projects.length === 0 && transports.length === 0 && <EmptyTimelineRow />}
-          {projects.length > 0 && <TimelineFillerRow />}
+          {view === 'projects' && transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
+          {rowData.map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} />)}
+          {rowData.length === 0 && <EmptyTimelineRow label={{ projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
+          {rowData.length > 0 && <TimelineFillerRow />}
         </div>
       </div>
     </div>
-    <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · {data.source === 'PROPOSAL' ? 'proposta explicitamente consultada' : 'planejamento confirmado'} · timezone de referência: {timezone}</p>
+    <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · {data.source === 'PROPOSAL' ? 'proposta explicitamente consultada' : 'planejamento confirmado'} · timezone de referência: {timezone}</p>
   </div>
 }
 
@@ -201,26 +200,27 @@ function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthCh
   </div>
 }
 
-function ProjectRow({ project, allocations, issues, from, to, today, density, dayWidth, resourceNames }) {
-  const projectAllocations = allocations.filter((allocation) => allocation.projectId === project.id)
-  const positioned = layoutAllocations(projectAllocations, from, to, dayWidth)
+function TimelineRow({ row, issues, from, to, today, density, dayWidth, view }) {
+  const positioned = layoutAllocations(row.allocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
-  const [surface, rail] = projectColor(project.id)
   return <div className="timeline-row" style={{ '--timeline-row-height': `${rowHeight}px` }}>
     <div className="timeline-resource-cell">
-      <strong>{project.identification || 'Projeto sem identificação'}</strong>
-      {project.localities?.length > 0 && <span>{project.localities.join(' · ')}</span>}
-      {projectAllocations.length === 0 && <span className="timeline-muted">Sem alocação confirmada no período</span>}
+      <strong>{row.label}</strong>
+      {row.secondary && <span>{row.secondary}</span>}
+      {row.unavailability?.map((item) => <span className="timeline-unavailability-label" key={`${item.startDate}-${item.endDate}`}>Indisponível: {item.startDate} → {item.endDate}</span>)}
+      {row.allocations.length === 0 && <span className="timeline-muted">Sem alocação no período</span>}
     </div>
-    <div className="timeline-track" aria-label={`Projeto ${project.identification || project.id}`}>
+    <div className="timeline-track" aria-label={`${VIEWS[view]} ${row.label}`}>
       {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
-      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={allocation.id} allocation={allocation} geometry={geometry} lane={lane} surface={surface} rail={rail} conflict={hasConflict(allocation, issues)} density={density} resourceName={resourceNames.get(allocation.resourceId)} />)}
+      {row.unavailability?.map((item) => <UnavailableBar key={`unavailable-${item.startDate}-${item.endDate}`} item={item} from={from} to={to} dayWidth={dayWidth} />)}
+      {row.transports?.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} dayWidth={dayWidth} />)}
+      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} density={density} displayName={allocation.displayName} />)}
     </div>
   </div>
 }
 
-function EmptyTimelineRow() {
-  return <div className="timeline-empty-row"><div className="timeline-resource-cell"><strong>Nenhum projeto no período</strong><span>Use Criar para iniciar um compromisso.</span></div><div className="timeline-track"><span className="timeline-empty-track-label">Calendário disponível para novos compromissos</span></div></div>
+function EmptyTimelineRow({ label }) {
+  return <div className="timeline-empty-row"><div className="timeline-resource-cell"><strong>Nenhum {label.toLowerCase()} no período</strong><span>Use Criar para iniciar um compromisso.</span></div><div className="timeline-track"><span className="timeline-empty-track-label">Calendário disponível para novos compromissos</span></div></div>
 }
 
 function TimelineFillerRow() {
@@ -237,12 +237,19 @@ function TransportRow({ transports, from, to, today, dayWidth }) {
   </div>
 }
 
-function AllocationBar({ allocation, geometry, lane, surface, rail, conflict, density, resourceName }) {
-  const label = `${resourceName || 'Recurso não identificado'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}${allocation.fixed ? ' · compromisso fixado' : ''}`
+function AllocationBar({ allocation, geometry, lane, conflict, density, displayName }) {
+  const [surface, rail] = projectColor(allocation.projectId)
+  const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}${allocation.fixed ? ' · compromisso fixado' : ''}`
   return <span className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} tabIndex="0" title={label} aria-label={label} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
-    <span className="timeline-allocation-content">{allocation.fixed && <IconLock size={13} aria-label="Fixado" />}{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{resourceName || translateStatus(allocation.status)}</span></span>
+    <span className="timeline-allocation-content">{allocation.fixed && <IconLock size={13} aria-label="Fixado" />}{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
   </span>
+}
+
+function UnavailableBar({ item, from, to, dayWidth }) {
+  const geometry = safeGeometry(item.startDate, item.endDate, from, to, dayWidth)
+  if (!geometry) return null
+  return <span className="timeline-unavailability" style={{ left: geometry.x, width: geometry.width }} title={`Indisponibilidade: ${item.startDate} a ${item.endDate}`} aria-label={`Indisponibilidade: ${item.startDate} a ${item.endDate}`} />
 }
 
 function TransportMarker({ transport, from, to, dayWidth }) {
@@ -268,6 +275,55 @@ function layoutAllocations(allocations, from, to, dayWidth) {
   })
   return { items, lanes: laneEnds.length }
 }
+
+function buildRows(view, data) {
+  const allocations = data?.allocations || []
+  const projects = data?.projects || []
+  const teams = data?.teams || []
+  const employees = data?.employees || []
+  const projectNames = new Map(projects.map((item) => [item.id, item.identification]))
+  const teamNames = new Map(teams.map((item) => [item.id, item.identification]))
+  const employeeNames = new Map(employees.map((item) => [item.id, item.identification]))
+  const byProject = new Map()
+  const byTeam = new Map()
+  const byEmployee = new Map()
+  allocations.forEach((allocation) => {
+    pushGrouped(byProject, allocation.projectId, allocation)
+    if (allocation.resourceType === 'TEAM') {
+      pushGrouped(byTeam, allocation.resourceId, allocation)
+      const memberIds = allocation.memberIds || []
+      memberIds.forEach((employeeId) => pushGroupedUnique(byEmployee, employeeId, allocation))
+    }
+    if (allocation.resourceType === 'EMPLOYEE') pushGroupedUnique(byEmployee, allocation.resourceId, allocation)
+  })
+  if (view === 'teams') return teams.map((team) => ({
+    id: team.id,
+    label: team.identification || 'Equipe sem identificação',
+    secondary: `${team.employeeIds?.length || 0} integrantes`,
+    allocations: (byTeam.get(team.id) || []).map((allocation) => ({ ...allocation, displayName: projectNames.get(allocation.projectId) || 'Projeto não identificado' })),
+    transports: (data.transports || []).filter((transport) => transport.resourceType === 'TEAM' && transport.resourceId === team.id),
+    unavailability: [],
+  }))
+  if (view === 'employees') return employees.map((employee) => ({
+    id: employee.id,
+    label: employee.identification || 'Funcionário sem identificação',
+    secondary: [employee.primaryRole, employee.initialLocation].filter(Boolean).join(' · '),
+    allocations: (byEmployee.get(employee.id) || []).map((allocation) => ({ ...allocation, displayName: projectNames.get(allocation.projectId) || 'Projeto não identificado' })),
+    transports: (data.transports || []).filter((transport) => transport.resourceType === 'EMPLOYEE' && transport.resourceId === employee.id),
+    unavailability: employee.unavailability || [],
+  }))
+  return projects.map((project) => ({
+    id: project.id,
+    label: project.identification || 'Projeto sem identificação',
+    secondary: project.localities?.join(' · '),
+    allocations: (byProject.get(project.id) || []).map((allocation) => ({ ...allocation, displayName: allocation.resourceType === 'TEAM' ? teamNames.get(allocation.resourceId) : employeeNames.get(allocation.resourceId) })),
+    transports: [],
+    unavailability: [],
+  }))
+}
+
+function pushGrouped(map, key, value) { if (key == null) return; const values = map.get(key) || []; values.push(value); map.set(key, values) }
+function pushGroupedUnique(map, key, value) { if (key == null) return; const values = map.get(key) || []; if (!values.some((item) => item.id === value.id)) values.push(value); map.set(key, values) }
 
 function safeGeometry(startDate, endDate, from, to, dayWidth) {
   try { return dateToGeometry(startDate, endDate, { originDate: from, dayWidth, visibleStartDate: from, visibleEndDate: to }) } catch { return null }

@@ -187,3 +187,9 @@ O Vite foi atualizado de 7.1.12 para 7.3.8 dentro da major 7. O advisory anterio
 A timeline utiliza o fundo branco como superfície operacional principal, sem container externo decorativo, sem bordas tracejadas e sem texto institucional verde ácido sobre superfície clara. A toolbar usa o verde ácido somente na ação primária `Criar`; a geração de proposta permanece ação secundária azul profunda.
 
 As densidades aprovadas permanecem: compacta com linha de 30 px e padding vertical de 0 px, equilibrada com 44 px e 8 px, espaçosa com 60 px e 12 px. Zoom horizontal e largura da coluna de identificação são dimensões independentes da semântica temporal. Os limites atualmente usados para esses controles são parâmetros técnicos propostos e não tokens institucionais.
+
+## Refinamentos de interface — Etapa 36.4.4.1
+
+Na sidebar, o modo expandido apresenta `TeamFlow` e o modo compacto mantém somente `TF` centralizado, sem truncamento. O controle de compactação permanece no fluxo vertical imediatamente após a navegação; não utiliza `margin-top: auto`.
+
+O botão `Criar` utiliza somente o ícone Tabler de adição e o texto, sem seta decorativa. A toolbar da timeline separa navegação, visão, densidade, zoom e restauração em grupos com espaçamento baseado nos tokens. Cabeçalho e toolbar usam padding horizontal de referência de 16 px, sem alterar o padding vertical compacto das alocações.

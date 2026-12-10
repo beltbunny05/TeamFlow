@@ -537,3 +537,25 @@ Foram implementados posicionamento inicial inteligente, botões Hoje e Localizar
 O botão Criar abre menu com Nova alocação, Novo projeto, Nova equipe e Novo funcionário. Nova alocação utiliza Modal e seletores reais de projetos, equipes e funcionários. As APIs paginadas são consultadas com `size=100` e todas as páginas indicadas por `totalPages`; não há uma chamada por opção. Os UUIDs são usados somente nos valores enviados ao backend, não expostos como campos de entrada.
 
 Testes frontend: 5 arquivos, 38 testes aprovados. Build Vite e `git diff --check` aprovados. A validação visual CSS em navegador real permanece pendente neste ambiente. A consulta continua limitada ao período mensal atual; localizar compromissos fora desse período não é possível sem ampliar o intervalo consultado pelo backend.
+
+## Etapa 36.4.4 — Visões integradas de planejamento
+
+O seletor de visão foi integrado à toolbar com Projetos como padrão e abas para Equipes e Funcionários. As três perspectivas reutilizam a mesma resposta de `GET /planning/timeline`, sem requisições adicionais na alternância.
+
+Na visão Projetos, cada linha é agrupada por projeto. Na visão Equipes, somente alocações coletivas explicitamente associadas à equipe são exibidas. Na visão Funcionários, alocações individuais e alocações coletivas com o funcionário presente em `memberIds` são exibidas uma única vez por compromisso. Esse uso preserva snapshots históricos e funcionários vinculados a múltiplas equipes sem inferir composição atual.
+
+As cores continuam estáveis por `projectId` em todas as visões. Transportes são filtrados por recurso em Equipes/Funcionários e permanecem como faixa geral na visão Projetos, pois o contrato atual não fornece vínculo de transporte com projeto. Indisponibilidades são renderizadas somente para funcionários quando retornadas pelo contrato; linhas vazias não são tratadas como disponibilidade.
+
+Validação: 5 arquivos de teste, 40 testes frontend aprovados, build Vite aprovado, smoke HTTP do endpoint agregado retornando HTTP 200 e `git diff --check` aprovado. A validação visual em navegador permanece pendente.
+
+O agrupamento utiliza índices lineares por projeto, equipe e funcionário (`O(A + P + T + E)`), com deduplicação pelo identificador estável da alocação. A geometria continua `O(1)` por intervalo e a geração de dias permanece linear no período consultado.
+
+## Etapa 36.4.4.1 — Refinamentos de interface
+
+A sidebar foi corrigida para exibir `TeamFlow` no modo expandido e somente `TF` centralizado no modo compacto. O controle de compactação deixou de usar `margin-top: auto` e permanece imediatamente abaixo da navegação, preservando a preferência persistida e os dois estados existentes.
+
+O botão Criar deixou de exibir a seta e mantém apenas o ícone de adição e o texto. O menu agora fecha por clique externo, Escape, seleção de item ou saída do mouse por 500 ms; o atraso é cancelado quando o cursor retorna e os temporizadores são limpos no desmontagem. A navegação por teclado não fecha o menu durante a interação.
+
+A toolbar foi reorganizada em grupos funcionais e recebeu padding horizontal de 16 px no cabeçalho e nos controles da timeline. Os componentes continuam usando tokens, geometria reta, Tabler Icons, foco visível e movimento reduzido.
+
+Validação: 5 arquivos de teste e 42 testes frontend aprovados; build Vite aprovado; `git diff --check` aprovado. A inspeção visual em navegador real permanece pendente neste ambiente.

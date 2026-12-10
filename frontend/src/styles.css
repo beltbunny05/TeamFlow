@@ -113,12 +113,12 @@ legend { padding: 0 6px; font-size: 13px; font-weight: 650; }
 .sidebar-link:disabled { cursor: not-allowed; color: rgb(255 255 255 / 45%); }
 .sidebar-link:disabled:hover { color: rgb(255 255 255 / 45%); background: transparent; }
 .sidebar-pending { margin-left: auto; color: inherit; font-family: var(--font-mono); font-size: var(--font-size-xs); }
-.sidebar-footer { display: flex; margin-top: auto; padding-top: var(--space-4); border-top: 1px solid rgb(255 255 255 / 22%); }
+.sidebar-footer { display: flex; margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid rgb(255 255 255 / 22%); }
 .sidebar-toggle { display: flex; align-items: center; width: 100%; min-height: 40px; gap: var(--space-3); padding: 8px var(--space-2); border: 0; color: rgb(255 255 255 / 82%); background: transparent; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); transition: background-color var(--motion-hover) var(--motion-ease), color var(--motion-hover) var(--motion-ease); }
 .sidebar-toggle:hover, .sidebar-toggle:focus-visible { color: var(--color-accent); background: rgb(255 255 255 / 8%); }
 .sidebar.is-compact { padding-right: 8px; padding-left: 8px; }
 .sidebar.is-compact .sidebar-brand { justify-content: center; padding: 0; }
-.sidebar.is-compact .sidebar-label, .sidebar.is-compact .sidebar-link-label, .sidebar.is-compact .sidebar-pending { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sidebar.is-compact .sidebar-label, .sidebar.is-compact .sidebar-link-label, .sidebar.is-compact .sidebar-pending, .sidebar.is-compact .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .sidebar.is-compact .sidebar-link, .sidebar.is-compact .sidebar-toggle { justify-content: center; gap: 0; padding-right: 0; padding-left: 0; }
 .app-main { display: flex; min-width: 0; min-height: 100vh; flex-direction: column; }
 .workspace-header { display: flex; align-items: flex-end; justify-content: space-between; min-height: 104px; gap: var(--space-6); padding: var(--space-6) max(var(--space-6), 5vw) var(--space-4); border-bottom: 1px solid var(--color-border); background: var(--color-surface); }

@@ -108,4 +108,28 @@ describe('estrutura visual da timeline', () => {
     await waitFor(() => expect(scrollRef.current.scrollLeft).toBeGreaterThanOrEqual(0))
     expect(screen.getByLabelText(/2027-03-03 a 2027-03-03/)).toBeInTheDocument()
   })
+
+  it('transforma a mesma alocação coletiva em linhas de equipe e funcionário sem duplicá-la', () => {
+    const integrated = data({
+      teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: ['employee-1'], allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+      employees: [{ id: 'employee-1', identification: 'Ana Silva', primaryRole: 'Técnica', initialLocation: 'Franca', teamIds: ['team-1'], allocationIds: ['allocation-1'], proposalAllocationIds: [], unavailability: [] }],
+      allocations: [allocation({ memberIds: ['employee-1'] })],
+    })
+    const { rerender } = render(<TimelineView data={integrated} view="teams" timezone="UTC" />)
+    expect(screen.getByText('Equipe Norte')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Projeto Alfa/)).toBeInTheDocument()
+    expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
+    rerender(<TimelineView data={integrated} view="employees" timezone="UTC" />)
+    expect(screen.getByText('Ana Silva')).toBeInTheDocument()
+    expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
+  })
+
+  it('alterna as visões sem buscar novamente o agregado', async () => {
+    const fetcher = vi.fn().mockResolvedValue(data({ teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: [], allocationIds: ['allocation-1'], proposalAllocationIds: [] }] }))
+    render(<TimelinePanel fetcher={fetcher} />)
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Projetos' })).toHaveAttribute('aria-selected', 'true'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Equipes' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Funcionários' }))
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
 })

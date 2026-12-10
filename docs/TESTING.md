@@ -321,3 +321,17 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Com os serviços ativos, verificar as resoluções 1920×1080, 1440×900, 1366×768 e 1024×768, além de zoom, largura da coluna, Hoje, Localizar compromisso, menu Criar, Modal e rolagem após atualização.
+
+## Visões integradas — Etapa 36.4.4
+
+Foram adicionados testes para a visão padrão Projetos, alternância entre as três perspectivas, reutilização da resposta agregada sem nova requisição, preservação da alocação coletiva em equipe/funcionário sem duplicação, identidade de projeto e estados vazios.
+
+Resultado: 5 arquivos de teste e 40 testes aprovados; build de produção aprovado; smoke HTTP de `GET /planning/timeline` retornou HTTP 200 com dados da organização local; `git diff --check` aprovado. A suíte usa fixtures somente nos testes e a aplicação operacional continua consumindo APIs reais.
+
+Limitações verificadas: o contrato não associa transportes diretamente a projetos, então eles são apresentados como faixa geral na visão Projetos; indisponibilidades de equipes não são inventadas; funcionários fora do conjunto retornado pelo agregado não podem ser localizados sem nova consulta. A validação de sticky, overflow e alinhamento entre visões ainda requer navegador real.
+
+## Refinamentos de interface — Etapa 36.4.4.1
+
+Foram adicionados testes de regressão para marca da sidebar nos estados expandido/compacto, botão Criar sem seta, fechamento do menu por clique externo e Escape, fechamento temporizado por saída do mouse, cancelamento ao retornar e preservação do fluxo de criação.
+
+Resultado: 5 arquivos de teste e 42 testes aprovados; build de produção aprovado; `git diff --check` aprovado. A validação de alinhamento visual, rolagem e transições CSS ainda depende de navegador real e não foi declarada como concluída.

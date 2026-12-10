@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { IconChevronDown, IconPlus } from '@tabler/icons-react'
+import { useEffect, useRef, useState } from 'react'
+import { IconPlus } from '@tabler/icons-react'
 import { ErrorMessage, EmptyState, LoadingState } from '../../components/Feedback'
 import { FormActions, FormHeading } from '../../components/FormActions'
 import { Button } from '../../components/ui/Button'
@@ -28,6 +28,8 @@ export function PlanningPage() {
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [allocationModalOpen, setAllocationModalOpen] = useState(false)
   const [timelineRefreshKey, setTimelineRefreshKey] = useState(0)
+  const createMenuRef = useRef(null)
+  const createMenuCloseTimer = useRef(null)
 
   const load = async () => {
     setLoading(true); setError('')
@@ -51,6 +53,15 @@ export function PlanningPage() {
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
   }, [])
+  useEffect(() => {
+    if (!createMenuOpen) return undefined
+    const closeOnOutside = (event) => { if (!createMenuRef.current?.contains(event.target)) setCreateMenuOpen(false) }
+    const closeOnEscape = (event) => { if (event.key === 'Escape') setCreateMenuOpen(false) }
+    document.addEventListener('pointerdown', closeOnOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => { document.removeEventListener('pointerdown', closeOnOutside); document.removeEventListener('keydown', closeOnEscape) }
+  }, [createMenuOpen])
+  useEffect(() => () => clearTimeout(createMenuCloseTimer.current), [])
 
   const saveAllocation = async (event) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
@@ -87,12 +98,14 @@ export function PlanningPage() {
   const openCreateMenu = () => setCreateMenuOpen((value) => !value)
   const openAllocation = () => { setCreateMenuOpen(false); setAllocationModalOpen(true); setError('') }
   const openModule = (hash) => { setCreateMenuOpen(false); window.location.hash = `${hash}?action=create` }
+  const cancelCreateMenuClose = () => clearTimeout(createMenuCloseTimer.current)
+  const scheduleCreateMenuClose = () => { cancelCreateMenuClose(); createMenuCloseTimer.current = setTimeout(() => setCreateMenuOpen(false), 500) }
   const availableResources = form.resourceType === 'TEAM' ? teams : employees
 
   return <section className="planning-page">
     <div className="planning-toolbar">
-      <div className="create-menu-wrap">
-        <Button icon={IconPlus} onClick={openCreateMenu}>Criar <IconChevronDown size={15} aria-hidden="true" /></Button>
+      <div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelCreateMenuClose} onMouseLeave={scheduleCreateMenuClose}>
+        <Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={openCreateMenu}>Criar</Button>
         {createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openAllocation}>Nova alocação</button><button type="button" role="menuitem" onClick={() => openModule('#projects')}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}
       </div>
       <Button variant="secondary" onClick={generate}>Gerar proposta automática</Button>

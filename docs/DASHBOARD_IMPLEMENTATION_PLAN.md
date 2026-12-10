@@ -274,3 +274,13 @@ Foram refinados o espaço operacional, a altura mínima e a navegação inicial 
 Foram adicionados controles persistidos para densidade, zoom horizontal, largura da coluna de projetos, Hoje, localização de compromissos e restauração. A alteração de zoom ou largura preserva uma referência temporal central sem alterar datas. O redimensionamento da coluna possui alternativa por teclado e não é resize de alocação.
 
 O fluxo Criar usa a infraestrutura existente: Nova alocação abre Modal com seletores reais paginados de projetos, equipes e funcionários; as demais ações encaminham para os módulos de cadastro existentes. A Etapa 36.4.5 não deve reimplementar esses controles de densidade, zoom, coluna ou restauração.
+
+## 14. Progresso real — Etapa 36.4.4
+
+As visões Projetos, Equipes e Funcionários agora usam o mesmo `TimelineView`, cabeçalho, grid, motor geométrico, barras, transportes, densidades, zoom, coluna redimensionável e preferências persistidas. A diferença entre visões é uma transformação determinística das listas do contrato agregado para linhas e compromissos.
+
+Projetos agrupam por `projectId`; Equipes agrupam somente alocações coletivas cujo `resourceId` corresponde à equipe; Funcionários agrupam alocações individuais e alocações coletivas cujo snapshot `memberIds` contém o funcionário, removendo duplicação causada por múltiplos vínculos. Indisponibilidades são exibidas somente quando retornadas pelo backend.
+
+O seletor de visão não dispara nova consulta. A fonte confirmada/proposta, o intervalo, o zoom, a densidade e a identidade cromática permanecem compartilhados. A visão de Equipes e Funcionários não deriva disponibilidade, conflitos ou vínculos históricos além dos dados retornados.
+
+O agrupamento cria índices por projeto, equipe e funcionário em `O(A)` para `A` alocações e percorre os recursos retornados em `O(P + T + E)`. A renderização permanece linear na quantidade de linhas, alocações, transportes e indisponibilidades visíveis; não há iteração por todos os dias para cada compromisso.
