@@ -236,6 +236,30 @@ class PlanningOperationRepositoryIntegrationTest {
     }
 
     @Test
+    void reclaimsRecoveryRequiredCompensationForIdempotentReplay() {
+        UUID operationId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> {
+            operations.createOrGet(ORGANIZATION_A, "development-system", "CREATE_UNIFIED_PROJECT",
+                    "saga-recovery-compensation", "g".repeat(64), UUID.randomUUID(), operationId,
+                    mapper.createObjectNode().put("identification", "Projeto para compensar"));
+            jdbc.update("""
+                    UPDATE planning_operations
+                       SET status='RECOVERY_REQUIRED', current_step='COMPENSATE_PROJECT',
+                           project_id=?, project_revision=0
+                     WHERE organization_id=? AND id=?
+                    """, projectId, ORGANIZATION_A, operationId);
+        });
+
+        PlanningOperationResponse reclaimed = operations.claim(ORGANIZATION_A, operationId, "executor-recovery",
+                java.time.OffsetDateTime.now(), java.time.Duration.ofSeconds(30)).orElseThrow();
+
+        assertThat(reclaimed.status()).isEqualTo("PROCESSING");
+        assertThat(reclaimed.currentStep()).isEqualTo("COMPENSATE_PROJECT");
+        assertThat(reclaimed.projectId()).isEqualTo(projectId);
+    }
+
+    @Test
     void exposesOperationStateWithOrganizationIsolation() throws Exception {
         String key = "allocation-operation-http";
         UUID operationId = UUID.randomUUID();

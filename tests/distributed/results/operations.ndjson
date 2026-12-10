@@ -1,0 +1,53 @@
+{
+  "label": "A",
+  "key": "saga-a-1796944060",
+  "operationId": "e87b9a48-00a3-4ce5-bfad-294edbf41a23",
+  "state": "COMPLETED",
+  "result": "APROVADO"
+}
+{
+  "label": "H",
+  "key": "saga-h-1796944060",
+  "operationId": "ececad19-4ff1-4598-8ad6-349413f56a34",
+  "state": "COMPLETED",
+  "result": "APROVADO"
+}
+{
+  "label": "E",
+  "key": "saga-e-1796944060",
+  "operationId": "4ef53fb3-1c53-45cf-b7cb-15252304b62f",
+  "state": "COMPENSATED",
+  "result": "APROVADO"
+}
+{
+  "label": "D",
+  "key": "saga-d-1796944061",
+  "operationId": "3b3ef94f-0baa-4190-870b-391ca80ed063",
+  "state": "COMPLETED",
+  "result": "APROVADO"
+}
+{
+  "label": "B",
+  "result": "BLOQUEADO",
+  "reason": "Resposta HTTP descartada depois do commit remoto; falta proxy/hook de teste determinístico."
+}
+{
+  "label": "C",
+  "result": "BLOQUEADO",
+  "reason": "Encerramento entre o commit remoto e o registro local; falta janela de falha determinística."
+}
+{
+  "label": "F",
+  "result": "BLOQUEADO",
+  "reason": "Interrupção durante COMPENSATE_PROJECT; falta hook de teste determinístico."
+}
+{
+  "label": "G",
+  "result": "BLOQUEADO",
+  "reason": "Duas instâncias reais do Planning não estão definidas no Compose isolado atual."
+}
+{
+  "label": "I",
+  "result": "BLOQUEADO",
+  "reason": "Alteração concorrente durante compensação exige injeção de falha e corrida determinística ainda não disponível."
+}

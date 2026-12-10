@@ -131,6 +131,13 @@ public class PlanningService {
     private void runClaimedSaga(PlanningOperationResponse operation) {
         UUID org = operation.organizationId(); UUID id = operation.id(); String owner = sagaOwner();
         try {
+            if ("COMPENSATE_PROJECT".equals(operation.currentStep())) {
+                // A lost response may leave the remote logical delete committed while
+                // Planning Service only knows that its result is uncertain. Replay the
+                // same idempotent compensation before attempting any other saga step.
+                compensateOrRecover(operation, owner, new IllegalStateException("Replaying persisted compensation"));
+                return;
+            }
             UnifiedProjectRequest request = mapper.convertValue(operationRequest(org, id), UnifiedProjectRequest.class);
             UUID correlation = operation.correlationId();
             sagaSteps.ensure(org, id, "CREATE_PROJECT", "REMOTE_CREATE_PROJECT");

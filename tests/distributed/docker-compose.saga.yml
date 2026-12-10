@@ -1,0 +1,19 @@
+services:
+  postgres:
+    volumes:
+      - saga-postgres-data:/var/lib/postgresql/data
+
+  planning-service:
+    environment:
+      TEAMFLOW_DEFAULT_ORGANIZATION_ID: 77777777-7777-7777-7777-777777777777
+      TEAMFLOW_SAGA_POLL_MS: 250
+      TEAMFLOW_SAGA_LEASE_SECONDS: 3
+      # The isolated project service takes longer than four attempts to
+      # become healthy after a deliberate restart. Keep this test-only value
+      # high enough to exercise recovery rather than retry exhaustion.
+      TEAMFLOW_SAGA_MAX_ATTEMPTS: 8
+      TEAMFLOW_SAGA_INITIAL_DELAY_MS: 250
+      TEAMFLOW_SAGA_MAX_DELAY_MS: 2000
+
+volumes:
+  saga-postgres-data:

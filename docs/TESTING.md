@@ -399,3 +399,42 @@ docker run --rm \
 Os testes de PostgreSQL aplicam V1–V7 em banco efêmero e cobrem persistência da intenção, lease, reivindicação única, rejeição de proprietário obsoleto, replay e transações existentes. `SagaRetryPolicyTest` verifica backoff, limite e jitter sem `sleep`.
 
 Resultado desta etapa: Planning Service, 47 testes executados, 47 aprovados, 0 falhas, 0 erros e 0 ignorados; build Maven aprovado. Os cenários distribuídos de resposta perdida, reinicialização entre serviços, compensação interrompida e múltiplas instâncias reais ainda não foram executados. Portanto, a recuperação persistente foi implementada e validada localmente com PostgreSQL, mas a garantia distribuída permanece não validada experimentalmente.
+
+### Conclusão obrigatória da Etapa 37.3.1 — execução distribuída real
+
+Foi criado o ambiente isolado `tests/distributed/docker-compose.saga.yml`, com o projeto Compose `teamflow-saga`, PostgreSQL próprio e portas `15432` (PostgreSQL), `18082` (Team), `18083` (Project) e `18084` (Planning). A organização sintética utilizada foi `77777777-7777-7777-7777-777777777777`; nenhum volume operacional foi removido. O runner é `tests/distributed/run-saga-acceptance.sh` e os resultados ficam em `tests/distributed/results/`.
+
+Comandos executados:
+
+```bash
+docker info
+docker compose version
+docker compose ps
+docker compose config --quiet
+POSTGRES_PORT=15432 TEAM_SERVICE_PORT=18082 PROJECT_SERVICE_PORT=18083 PLANNING_SERVICE_PORT=18084 \
+  docker compose -p teamflow-saga -f docker-compose.yml -f tests/distributed/docker-compose.saga.yml \
+  build planning-service
+bash tests/distributed/run-saga-acceptance.sh
+```
+
+O build isolado do Planning Service passou. A suíte completa do Planning executou 48 testes, com 48 aprovados, 0 falhas, 0 erros e 0 ignorados; a classe direcionada à recuperação da compensação executou 10/10. Os testes aplicaram Flyway V1–V7 em PostgreSQL real. Durante o encerramento foram observados avisos de conexão Hikari fechada e atraso do fork do Surefire; o processo terminou com `BUILD SUCCESS`. Ryuk permaneceu desabilitado apenas no runner efêmero.
+
+Resultados distribuídos observados:
+
+| Cenário | Resultado | Evidência principal |
+|---|---|---|
+| A — criação normal | APROVADO | Projeto `78aa602d-b825-4067-8431-2e881239b378`, operação `e87b9a48-00a3-4ce5-bfad-294edbf41a23` `COMPLETED`, 2 participações persistidas. |
+| B — resposta remota perdida | BLOQUEADO | Não existe proxy ou ponto de falha determinístico no ambiente para descartar somente a resposta após o commit remoto. |
+| C — reinicialização entre gravação remota e progresso local | BLOQUEADO | `docker kill` não identifica com segurança a janela entre os dois efeitos; falta hook exclusivo de teste. |
+| D — Project Service indisponível | APROVADO | POST inicial retornou `202 WAITING_RETRY`; após reinício do Project Service, a operação `3b3ef94f-0baa-4198-870b-391ca80ed063` terminou `COMPLETED`, `attemptCount=6`, sem duplicação. |
+| E — falha definitiva e compensação | APROVADO | Operação `4ef53fb3-1c53-45cf-b7cb-15252304b62f` terminou `COMPENSATED`; projeto `c75bc0be-e6b0-4255-8a8b-fdd759c4cc7c` permaneceu como exclusão lógica e sem alocações. |
+| F — interrupção durante compensação | BLOQUEADO | Não existe hook de teste determinístico durante `COMPENSATE_PROJECT`. |
+| G — duas instâncias reais | BLOQUEADO | O Compose isolado atual não declara uma segunda instância real do Planning Service para o executor. |
+| H — conflitos operacionais | APROVADO | Projeto `d0cd33e9-e836-410a-8123-467a05a24e13`, operação `ececad19-4ff1-4598-8ad6-349413f56a34` `COMPLETED`, 2 participações e `SAVED_WITH_CONFLICTS`, sem compensação. |
+| I — compensação insegura por revisão posterior | BLOQUEADO | Falta injeção de concorrência em janela determinística durante a compensação. |
+
+Também foi validada a consulta pelo `operationId` e pela mesma `Idempotency-Key`, retornando a mesma operação e o mesmo projeto; a repetição não criou novo efeito. A consulta da operação com organização diferente retornou `404 NOT_FOUND`. O arquivo `operations.ndjson` contém as quatro execuções e os cinco bloqueios explícitos.
+
+Durante uma execução distribuída anterior, foi observado um defeito real: o Project Service já havia concluído a exclusão lógica compensatória, mas o Planning Service permanecera em `RECOVERY_REQUIRED` após perder a resposta. A correção restringe a reivindicação de `RECOVERY_REQUIRED` ao passo `COMPENSATE_PROJECT` e repete a compensação com a mesma chave idempotente. A regressão PostgreSQL `reclaimsRecoveryRequiredCompensationForIdempotentReplay` foi aprovada; não foi feita uma nova simulação artificial de perda de resposta para declarar B ou F aprovados.
+
+A etapa não pode ser classificada como integralmente concluída: B, C, F, G e I permanecem bloqueados por ausência de mecanismos de falha controlada necessários para demonstrar as janelas distribuídas. Isso não é substituído por mocks nem por testes transacionais locais.

@@ -318,3 +318,9 @@ O executor é um polling agendado dentro do Planning Service. A reivindicação 
 ### Limites
 
 O executor ainda cobre exclusivamente `CREATE_UNIFIED_PROJECT`. Não foram implementadas as operações coordenadas de movimentação, redimensionamento, localidade, restauração completa ou autenticação. Cenários distribuídos A–I com processos reais e falhas controladas não foram executados nesta etapa; portanto não há declaração de atomicidade ou recuperação distribuída experimentalmente validada.
+
+### Complemento de validação distribuída da 37.3.1
+
+O ambiente reproduzível em `tests/distributed/` executou Planning, Project e Team reais com PostgreSQL isolado. A, D, E e H foram aprovados: criação com múltiplas participações, retry após indisponibilidade, compensação lógica e persistência de conflito operacional. B, C, F, G e I permanecem bloqueados por falta de injeção determinística de falhas em pontos específicos e, no caso de G, de uma segunda instância real do executor no Compose de teste. A conclusão da 37.3.1 permanece condicionada a esses cenários.
+
+Foi corrigida a recuperação de compensação em `RECOVERY_REQUIRED`: o executor pode reivindicar exclusivamente o passo persistido `COMPENSATE_PROJECT` e repetir a chamada com a chave idempotente original. Isso trata o caso observado de efeito remoto confirmado com resposta perdida, sem declarar atomicidade distribuída. O teste de integração PostgreSQL correspondente foi aprovado (10/10).

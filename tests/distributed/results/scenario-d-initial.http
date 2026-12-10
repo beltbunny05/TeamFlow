@@ -1,0 +1,2 @@
+{"id":"3b3ef94f-0baa-4190-870b-391ca80ed063","organizationId":"77777777-7777-7777-7777-777777777777","operationType":"CREATE_UNIFIED_PROJECT","status":"WAITING_RETRY","correlationId":"ebe2474c-775a-4175-ac50-e7c3de5c0fd1","createdAt":"2026-12-10T23:07:41.791274Z","updatedAt":"2026-12-10T23:07:43.326086Z","resultStatus":null,"result":null,"errorCode":"REMOTE_DEPENDENCY_UNAVAILABLE","errorMessage":"Project Service is unavailable","currentStep":null,"attemptCount":1,"nextAttemptAt":"2026-12-10T23:07:43.590501Z","leaseOwner":null,"projectId":null,"projectRevision":null}
+202
