@@ -33,3 +33,10 @@ teamflow:
     default-id: ${TEAMFLOW_DEFAULT_ORGANIZATION_ID:00000000-0000-0000-0000-000000000001}
   operation:
     actor: ${TEAMFLOW_OPERATION_ACTOR:development-system}
+  saga:
+    poll-ms: ${TEAMFLOW_SAGA_POLL_MS:1000}
+    lease-seconds: ${TEAMFLOW_SAGA_LEASE_SECONDS:30}
+    max-attempts: ${TEAMFLOW_SAGA_MAX_ATTEMPTS:5}
+    initial-delay-ms: ${TEAMFLOW_SAGA_INITIAL_DELAY_MS:1000}
+    max-delay-ms: ${TEAMFLOW_SAGA_MAX_DELAY_MS:120000}
+    jitter: ${TEAMFLOW_SAGA_JITTER:0.2}

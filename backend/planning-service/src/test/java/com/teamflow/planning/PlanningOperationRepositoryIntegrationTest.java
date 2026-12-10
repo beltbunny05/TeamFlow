@@ -225,6 +225,17 @@ class PlanningOperationRepositoryIntegrationTest {
     }
 
     @Test
+    void claimsSagaOnceAndRejectsStaleOwnerTransition() {
+        UUID operationId = UUID.randomUUID();
+        transaction.execute(status -> operations.createOrGet(ORGANIZATION_A, "development-system", "CREATE_UNIFIED_PROJECT", "saga-claim", "f".repeat(64), UUID.randomUUID(), operationId, mapper.createObjectNode().put("identification", "Projeto")));
+        PlanningOperationResponse claimed = operations.claim(ORGANIZATION_A, operationId, "executor-a", java.time.OffsetDateTime.now(), java.time.Duration.ofSeconds(30)).orElseThrow();
+        assertThat(claimed.status()).isEqualTo("PROCESSING");
+        assertThat(operations.claim(ORGANIZATION_A, operationId, "executor-b", java.time.OffsetDateTime.now(), java.time.Duration.ofSeconds(30))).isEmpty();
+        assertThat(operations.completeOwned(ORGANIZATION_A, operationId, "executor-b", 200, mapper.createObjectNode(), "COMPLETED")).isFalse();
+        assertThat(operations.completeOwned(ORGANIZATION_A, operationId, "executor-a", 200, mapper.createObjectNode().put("ok", true), "COMPLETED")).isTrue();
+    }
+
+    @Test
     void exposesOperationStateWithOrganizationIsolation() throws Exception {
         String key = "allocation-operation-http";
         UUID operationId = UUID.randomUUID();

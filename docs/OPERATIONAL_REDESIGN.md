@@ -149,3 +149,11 @@ Não foram implementadas Saga, alterações coordenadas no Project Service/Team 
 O contrato `POST /planning/projects` centraliza a intenção de criar um projeto e suas participações, mantendo a propriedade cadastral no Project Service e a propriedade operacional no Planning Service. A chave da operação principal é registrada em `planning_operations`; o passo remoto usa chave derivada e o Project Service persiste `project_operations`. Projetos sem recursos são aceitos como pendência.
 
 A compensação disponível é exclusão lógica idempotente do projeto criado quando a persistência local das participações falha. A compensação não é acionada por conflito operacional. Como não há mensageria, XA/2PC ou executor persistente nesta etapa, timeout, reinicialização e falha da própria compensação ainda exigem recuperação operacional futura. A implementação não declara atomicidade distribuída.
+
+### Etapa 37.3.1 — executor persistente
+
+O Planning Service passou a persistir o corpo normalizado da intenção, o passo atual, tentativas, `next_attempt_at`, lease, projeto remoto conhecido e revisão remota em `planning_operations`. A tabela `planning_operation_steps` registra, por chave estável, o passo de criação remota e o passo de persistência local. O executor usa polling com `FOR UPDATE SKIP LOCKED`, lease expirável e verificação do proprietário antes de transicionar o estado; chamadas REST ocorrem fora de transações/locks de negócio abertos.
+
+Os estados da Saga são `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `COMPLETED`, `COMPENSATED`, `FAILED` e `RECOVERY_REQUIRED`. Retry usa limite, backoff exponencial, jitter e a mesma chave derivada do passo. Timeout não provoca compensação automática antes da confirmação do efeito remoto. A compensação é exclusão lógica idempotente e, se não puder ser confirmada com segurança, a operação permanece `RECOVERY_REQUIRED`.
+
+Esta implementação cobre somente a criação unificada. A coordenação de movimentação, redimensionamento, localidade, exclusão/restauração completa e Saga distribuída com serviços reais permanece fora desta etapa.

@@ -9,9 +9,11 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Set;
 
 @Repository
 public class PlanningOperationRepository {
@@ -27,14 +29,21 @@ public class PlanningOperationRepository {
                                                    String idempotencyKey, String requestFingerprint,
                                                    UUID correlationId, UUID operationId) {
         OffsetDateTime now = now();
+        return createOrGet(organizationId, actorId, operationType, idempotencyKey, requestFingerprint, correlationId, operationId, null);
+    }
+
+    public PlanningOperationResponse createOrGet(UUID organizationId, String actorId, String operationType,
+                                                   String idempotencyKey, String requestFingerprint,
+                                                   UUID correlationId, UUID operationId, JsonNode requestBody) {
+        OffsetDateTime now = now();
         jdbc.update("""
                 INSERT INTO planning_operations
                     (id, organization_id, actor_id, operation_type, idempotency_key,
-                     request_fingerprint, correlation_id, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?)
+                     request_fingerprint, correlation_id, status, request_body, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?::jsonb, ?, ?)
                 ON CONFLICT (organization_id, idempotency_key) DO NOTHING
                 """, operationId, organizationId, actorId, operationType, idempotencyKey,
-                requestFingerprint, correlationId, now, now);
+                requestFingerprint, correlationId, requestBody == null ? null : requestBody.toString(), now, now);
         PlanningOperationResponse operation = findForUpdate(organizationId, idempotencyKey).orElseThrow();
         if (!requestFingerprint.equals(requestFingerprint(organizationId, operation.id()).orElseThrow())) {
             throw new IdempotencyKeyConflictException("Idempotency-Key was already used with a different request");
@@ -46,6 +55,59 @@ public class PlanningOperationRepository {
         if (jdbc.update("UPDATE planning_operations SET status='PROCESSING', updated_at=? WHERE organization_id=? AND id=? AND status IN ('RECEIVED','RETRYABLE_FAILURE')",
                 now(), organizationId, operationId) == 0) throw new IllegalStateException("Operation cannot transition to PROCESSING");
         return find(organizationId, operationId).orElseThrow();
+    }
+
+    public Optional<PlanningOperationResponse> claimNextSaga(String owner, OffsetDateTime now, Duration lease) {
+        OffsetDateTime until = now.plus(lease);
+        return jdbc.query("""
+                UPDATE planning_operations SET status='PROCESSING', lease_owner=?, lease_until=?, attempt_count=attempt_count+1,
+                    updated_at=?
+                WHERE id = (SELECT id FROM planning_operations
+                    WHERE operation_type='CREATE_UNIFIED_PROJECT'
+                      AND ((status IN ('RECEIVED','WAITING_RETRY','RETRYABLE_FAILURE') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+                           OR (status IN ('PROCESSING','COMPENSATING') AND lease_until < ?))
+                    ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1)
+                RETURNING *
+                """, this::row, owner, until, now, now, now).stream().findFirst();
+    }
+
+    public Optional<PlanningOperationResponse> claim(UUID organizationId, UUID operationId, String owner, OffsetDateTime now, Duration lease) {
+        return jdbc.query("""
+                UPDATE planning_operations SET status='PROCESSING', lease_owner=?, lease_until=?, attempt_count=attempt_count+1, updated_at=?
+                WHERE organization_id=? AND id=? AND operation_type='CREATE_UNIFIED_PROJECT'
+                  AND ((status IN ('RECEIVED','WAITING_RETRY','RETRYABLE_FAILURE') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
+                       OR (status IN ('PROCESSING','COMPENSATING') AND lease_until < ?))
+                RETURNING *
+                """, this::row, owner, now.plus(lease), now, organizationId, operationId, now, now).stream().findFirst();
+    }
+
+    public void recordProject(UUID organizationId, UUID operationId, String owner, UUID projectId, long revision) {
+        if (jdbc.update("UPDATE planning_operations SET project_id=?, project_revision=?, current_step='PERSIST_ALLOCATIONS', updated_at=? WHERE organization_id=? AND id=? AND lease_owner=?", projectId, revision, now(), organizationId, operationId, owner) != 1) throw new IllegalStateException("Saga is no longer owned");
+    }
+
+    public boolean owned(UUID organizationId, UUID operationId, String owner) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM planning_operations WHERE organization_id=? AND id=? AND lease_owner=?", Integer.class, organizationId, operationId, owner) == 1;
+    }
+
+    public boolean transitionOwned(UUID organizationId, UUID operationId, String owner, String from, String to, String step) {
+        return jdbc.update("UPDATE planning_operations SET status=?, current_step=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE organization_id=? AND id=? AND lease_owner=? AND status=?", to, step, now(), organizationId, operationId, owner, from) == 1;
+    }
+
+    public boolean retryOwned(UUID organizationId, UUID operationId, String owner, OffsetDateTime next, String code, String message) {
+        return jdbc.update("UPDATE planning_operations SET status='WAITING_RETRY', next_attempt_at=?, error_code=?, error_message=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE organization_id=? AND id=? AND lease_owner=? AND status IN ('PROCESSING','COMPENSATING')", next, code, truncate(message), now(), organizationId, operationId, owner) == 1;
+    }
+
+    public boolean completeOwned(UUID organizationId, UUID operationId, String owner, int resultStatus, JsonNode result, String status) {
+        return jdbc.update("UPDATE planning_operations SET status=?, result_status=?, result_body=?::jsonb, error_code=NULL, error_message=NULL, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE organization_id=? AND id=? AND lease_owner=? AND status='PROCESSING'", status, resultStatus, result == null ? null : result.toString(), now(), organizationId, operationId, owner) == 1;
+    }
+
+    public boolean setCompensating(UUID organizationId, UUID operationId, String owner) {
+        return jdbc.update("UPDATE planning_operations SET status='COMPENSATING', current_step='COMPENSATE_PROJECT', updated_at=? WHERE organization_id=? AND id=? AND lease_owner=? AND status='PROCESSING'", now(), organizationId, operationId, owner) == 1;
+    }
+
+    public boolean failOwned(UUID organizationId, UUID operationId, String owner, String status, String code, String message) {
+        if (!Set.of("FAILED", "RECOVERY_REQUIRED", "COMPENSATED").contains(status)) throw new IllegalArgumentException("Invalid terminal saga status");
+        return jdbc.update("UPDATE planning_operations SET status=?, error_code=?, error_message=?, lease_owner=NULL, lease_until=NULL, updated_at=? WHERE organization_id=? AND id=? AND lease_owner=?", status, code, truncate(message), now(), organizationId, operationId, owner) == 1;
     }
 
     public PlanningOperationResponse complete(UUID organizationId, UUID operationId, int resultStatus, JsonNode result) {
@@ -83,6 +145,11 @@ public class PlanningOperationRepository {
                 (rs, ignored) -> rs.getString(1), organizationId, operationId).stream().findFirst();
     }
 
+    public Optional<JsonNode> requestBody(UUID organizationId, UUID operationId) {
+        return jdbc.query("SELECT request_body FROM planning_operations WHERE organization_id=? AND id=?",
+                (rs, ignored) -> { String value = rs.getString(1); try { return value == null ? null : mapper.readTree(value); } catch (Exception e) { throw new IllegalStateException("Invalid operation request", e); } }, organizationId, operationId).stream().findFirst();
+    }
+
     public void recordFailure(UUID organizationId, UUID operationId, String actorId, String operationType,
                               String idempotencyKey, String requestFingerprint, UUID correlationId,
                               String status, String errorCode, String errorMessage) {
@@ -118,7 +185,10 @@ public class PlanningOperationRepository {
                 rs.getObject("created_at", OffsetDateTime.class),
                 rs.getObject("updated_at", OffsetDateTime.class),
                 (Integer) rs.getObject("result_status"), resultBody,
-                rs.getString("error_code"), rs.getString("error_message"));
+                rs.getString("error_code"), rs.getString("error_message"),
+                rs.getString("current_step"), (Integer) rs.getObject("attempt_count"),
+                rs.getObject("next_attempt_at", OffsetDateTime.class), rs.getString("lease_owner"),
+                rs.getObject("project_id", UUID.class), (Long) rs.getObject("project_revision"));
     }
 
     private String truncate(String message) {

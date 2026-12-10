@@ -192,3 +192,10 @@ Após uma edição, os diagnósticos relacionados são reconciliados localmente.
 O Planning Service atua como orquestrador da criação unificada em `POST /planning/projects`. O Project Service continua proprietário dos dados cadastrais e persiste `revision`, `deleted_at` e `project_operations`; o Planning Service persiste a operação principal em `planning_operations`, cria as participações e materializa diagnósticos. Cada requisição usa uma chave principal e uma chave derivada para o passo remoto.
 
 A sequência é: registrar operação local, criar o projeto idempotentemente no Project Service, persistir participações localmente, diagnosticar e concluir. Se a persistência local falhar após a criação remota, é solicitada compensação por exclusão lógica idempotente. A solução é uma Saga orquestrada por REST, não uma transação distribuída: durante falhas ou timeouts pode existir estado intermediário e a operação deve ser recuperada/reconciliada.
+## Executor persistente da Saga de criação
+
+Na Etapa 37.3.1, o Planning Service mantém `planning_operations` como fonte de verdade da operação lógica e `planning_operation_steps` como progresso dos passos. O executor agendado reivindica uma operação usando `FOR UPDATE SKIP LOCKED` em uma transação curta, grava um lease com expiração e libera a conexão antes das chamadas REST. A transição posterior exige o `lease_owner` atual.
+
+O passo remoto usa `operationId:project` como chave idempotente; a compensação usa `operationId:compensation`. As chaves não mudam entre tentativas ou reinicializações. O Project Service persiste o efeito e sua operação idempotente localmente. Assim, o desenho reduz duplicação, mas não equivale a XA/2PC nem resolve alterações externas independentes.
+
+`POST /planning/projects` pode responder `202 Accepted` com `X-Operation-Id` quando a operação permanece pendente; `GET /planning/operations/{id}` e `GET /planning/operations/by-key?key=...` expõem o estado. A resposta `200` só é emitida quando os passos obrigatórios e o registro local de conclusão foram persistidos.

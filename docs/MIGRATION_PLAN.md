@@ -278,7 +278,7 @@ O responsável é `development-system`, definido no backend por `TEAMFLOW_OPERAT
 
 ### Evidências
 
-`PlanningOperationRepositoryIntegrationTest` cobre migration real, resultado e replay sem duplicação, fingerprint incompatível, transições inválidas, concorrência, rollback sem efeito, isolamento por organização e consulta HTTP. `PlanningRepositoryIntegrationTest` continua aprovado com Flyway v6. O texto sobre ausência de diagnósticos refere-se ao estado anterior à Etapa 37.2; nesta etapa foram adicionados diagnósticos diretos, enquanto DT02 (Saga), DT03/DT04 (descontinuação), DT06 (algoritmo), DT07 (undo/redo) e DT08 (IndexedDB/retry) permanecem futuros.
+`PlanningOperationRepositoryIntegrationTest` cobre migration real, resultado e replay sem duplicação, fingerprint incompatível, transições inválidas, concorrência, rollback sem efeito, isolamento por organização e consulta HTTP. Esse registro é histórico da etapa anterior; a versão atual aplica Flyway v7 e possui a cobertura adicional descrita abaixo. DT02 permanece sem atomicidade distribuída, enquanto retry persistente foi implementado parcialmente em 37.3.1; DT03/DT04, DT06, DT07 e IndexedDB continuam futuros.
 
 ## 14. Implementação efetiva da Etapa 37.2
 
@@ -305,3 +305,16 @@ Implementados: V3 aditiva no Project Service, revisão explícita de projetos, i
 Não implementados nesta entrega: executor persistente de recuperação, lease entre instâncias, retry configurável com backoff/jitter, edição coordenada de período/localidade, movimentação integral, redimensionamento de participações herdadas, transporte automático associado à mudança de localidade e cenário distribuído com serviços reais. Esses pontos são bloqueadores para declarar a Saga pronta para produção e devem preceder a remoção da UI legada na Etapa 37.4.
 
 Os testes de integração do Planning passaram a 37 testes; a classe de operações possui 8 testes, incluindo persistência com conflito, replay, isolamento, consulta HTTP, revisão obsoleta e transporte pendente confirmado manualmente. Saga, coordenação distribuída, criação unificada e recuperação local permanecem reservadas para etapas posteriores.
+## Etapa 37.3.1 — executor persistente e recuperação da Saga
+
+Foi adicionada a migration aditiva `V7__durable_unified_saga.sql`. Ela amplia os estados de `planning_operations`, preserva registros anteriores e adiciona apenas metadados de recuperação: corpo da intenção, etapa, tentativa, próxima tentativa, lease, projeto remoto e revisão. `planning_operation_steps` mantém o progresso dos passos com chave única por operação e sem credenciais.
+
+O executor é um polling agendado dentro do Planning Service. A reivindicação é curta e transacional; `SKIP LOCKED`, lease e `lease_owner` evitam que instâncias concorrentes processem a mesma operação. O lease não é uma garantia distribuída absoluta: o efeito remoto continua protegido pela chave idempotente estável do Project Service, e um executor antigo não pode gravar transições sem ser o proprietário atual.
+
+### Estados e recuperação
+
+`RECEIVED` e `WAITING_RETRY` são elegíveis; `PROCESSING` e `COMPENSATING` abandonados podem ser retomados após expiração do lease. `COMPLETED`, `COMPENSATED` e `FAILED` são terminais. `RECOVERY_REQUIRED` exige reconciliação porque há efeito remoto ou compensação não confirmada. A consulta por `GET /planning/operations/{id}` e por chave em `GET /planning/operations/by-key?key=...` permite recuperação mesmo quando a resposta original perdeu o `X-Operation-Id`.
+
+### Limites
+
+O executor ainda cobre exclusivamente `CREATE_UNIFIED_PROJECT`. Não foram implementadas as operações coordenadas de movimentação, redimensionamento, localidade, restauração completa ou autenticação. Cenários distribuídos A–I com processos reais e falhas controladas não foram executados nesta etapa; portanto não há declaração de atomicidade ou recuperação distribuída experimentalmente validada.

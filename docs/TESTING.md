@@ -382,3 +382,20 @@ Ainda não há versionamento explícito de projetos, Saga entre bancos, contrato
 Project Service: 6 testes aprovados, incluindo migration V3, replay da criação com a mesma chave, atualização com `If-Match` e rejeição de revisão obsoleta. Planning Service: compilação limpa aprovada e suíte existente com 44 testes aprovados.
 
 Ainda não foi executado um teste distribuído com Project Service e Planning Service reais, nem uma matriz completa de interrupções durante cada passo da Saga. Portanto, a atomicidade distribuída, a recuperação após reinicialização, retry com backoff e compensação sob concorrência permanecem não validadas experimentalmente. O contrato implementado tenta compensação lógica, mas não deve ser classificado como garantia distribuída completa.
+## Etapa 37.3.1 — testes do executor persistente
+
+Runner reproduzível:
+
+```bash
+docker run --rm \
+  -e TESTCONTAINERS_RYUK_DISABLED=true \
+  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD/backend/planning-service:/build" \
+  -v "$HOME/.m2:/root/.m2" -w /build \
+  maven:3.9.11-eclipse-temurin-21 mvn -B test
+```
+
+Os testes de PostgreSQL aplicam V1–V7 em banco efêmero e cobrem persistência da intenção, lease, reivindicação única, rejeição de proprietário obsoleto, replay e transações existentes. `SagaRetryPolicyTest` verifica backoff, limite e jitter sem `sleep`.
+
+Resultado desta etapa: Planning Service, 47 testes executados, 47 aprovados, 0 falhas, 0 erros e 0 ignorados; build Maven aprovado. Os cenários distribuídos de resposta perdida, reinicialização entre serviços, compensação interrompida e múltiplas instâncias reais ainda não foram executados. Portanto, a recuperação persistente foi implementada e validada localmente com PostgreSQL, mas a garantia distribuída permanece não validada experimentalmente.

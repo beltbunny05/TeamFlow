@@ -12,15 +12,19 @@ import com.teamflow.planning.exception.OperationInProgressException;
 import com.teamflow.planning.repository.PlanningRepository;
 import com.teamflow.planning.repository.PlanningOperationRepository;
 import com.teamflow.planning.repository.OperationalDiagnosticRepository;
+import com.teamflow.planning.repository.PlanningOperationStepRepository;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.LocalDate;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -36,30 +40,44 @@ public class PlanningService {
     private final TeamClient teams;
     private final PlanningOperationRepository operations;
     private final OperationalDiagnosticRepository diagnostics;
+    private final PlanningOperationStepRepository sagaSteps;
     private final TransactionTemplate transactionTemplate;
     private final String operationActor;
+    private final Duration sagaLeaseDuration;
+    private final SagaRetryPolicy sagaRetryPolicy;
+    private final String sagaOwnerId;
 
     public PlanningService(PlanningRepository repo, ObjectMapper mapper) {
-        this(repo, mapper, null, null, null, null, null, "development-system");
+        this(repo, mapper, null, null, null, null, null, null, "development-system", 30, 5, 1000, 120000, 0.2);
     }
 
     public PlanningService(PlanningRepository repo, ObjectMapper mapper, ProjectClient projects, TeamClient teams) {
-        this(repo, mapper, projects, teams, null, null, null, "development-system");
+        this(repo, mapper, projects, teams, null, null, null, null, "development-system", 30, 5, 1000, 120000, 0.2);
     }
 
     @Autowired
     public PlanningService(PlanningRepository repo, ObjectMapper mapper, ProjectClient projects, TeamClient teams,
                            PlanningOperationRepository operations, OperationalDiagnosticRepository diagnostics,
+                           PlanningOperationStepRepository sagaSteps,
                            PlatformTransactionManager transactionManager,
-                           @Value("${teamflow.operation.actor:development-system}") String operationActor) {
+                           @Value("${teamflow.operation.actor:development-system}") String operationActor,
+                           @Value("${teamflow.saga.lease-seconds:30}") long leaseSeconds,
+                           @Value("${teamflow.saga.max-attempts:5}") int maxAttempts,
+                           @Value("${teamflow.saga.initial-delay-ms:1000}") long initialDelayMs,
+                           @Value("${teamflow.saga.max-delay-ms:120000}") long maxDelayMs,
+                           @Value("${teamflow.saga.jitter:0.2}") double jitter) {
         this.repo = repo;
         this.mapper = mapper;
         this.projects = projects;
         this.teams = teams;
         this.operations = operations;
         this.diagnostics = diagnostics;
+        this.sagaSteps = sagaSteps;
         this.transactionTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
         this.operationActor = operationActor;
+        this.sagaLeaseDuration = Duration.ofSeconds(Math.max(1, leaseSeconds));
+        this.sagaRetryPolicy = new SagaRetryPolicy(Math.max(1, maxAttempts), Duration.ofMillis(Math.max(1, initialDelayMs)), Duration.ofMillis(Math.max(1, maxDelayMs)), jitter);
+        this.sagaOwnerId = operationActor + "@" + UUID.randomUUID();
     }
 
     public DirectAllocationResponse createDirect(UUID org, DirectAllocationRequest request, String idempotencyKey, UUID correlationId) {
@@ -78,33 +96,138 @@ public class PlanningService {
     public UnifiedProjectResponse createUnified(UUID org, UnifiedProjectRequest request, String idempotencyKey, UUID correlationId) {
         requireIdempotencyKey(idempotencyKey);
         if (request == null || request.plannedEndDate().isBefore(request.plannedStartDate())) throw new IllegalArgumentException("Project period is invalid");
-        UnifiedProjectRequest normalized = request;
-        return executeOperation(org, "CREATE_UNIFIED_PROJECT", idempotencyKey, correlationId, normalized, UnifiedProjectResponse.class, () -> {
-            repo.lockOrganization(org);
-            UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
-            Map<String, Object> projectPayload = new LinkedHashMap<>();
-            projectPayload.put("identification", normalized.identification()); projectPayload.put("client", normalized.client()); projectPayload.put("description", normalized.description());
-            projectPayload.put("plannedStartDate", normalized.plannedStartDate()); projectPayload.put("plannedEndDate", normalized.plannedEndDate()); projectPayload.put("estimatedDurationDays", normalized.estimatedDurationDays());
-            projectPayload.put("priority", normalized.priority()); projectPayload.put("continuousExecution", normalized.continuousExecution()); projectPayload.put("desiredPeople", normalized.desiredPeople());
-            projectPayload.put("localities", normalized.localities() == null ? List.of() : normalized.localities().stream().map(value -> Map.of("identification", value.identification())).toList());
-            RemoteProject project = requireProjects().create(org, projectPayload, idempotencyKey + ":project", correlation);
-            List<AllocationResponse> allocations = new ArrayList<>();
-            try {
-                for (UnifiedProjectRequest.UnifiedParticipation participation : Optional.ofNullable(normalized.participations()).orElse(List.of())) {
-                    String type = normalizeType(participation.resourceType());
-                    AllocationRequest allocationRequest = new AllocationRequest(project.id(), type, participation.resourceId(), participation.startDate(), participation.endDate(), false);
-                    validateDates(participation.startDate(), participation.endDate()); validateReferences(org, allocationRequest);
-                    AllocationResponse allocation = repo.saveAllocation(org, allocationRequest, snapshotMembers(org, allocationRequest), participation.periodMode() == null ? "INHERITED" : participation.periodMode().toUpperCase());
-                    DirectAllocationResponse evaluated = refreshDiagnostics(org, allocation); allocations.add(evaluated.allocation());
-                }
-            } catch (RuntimeException exception) {
-                requireProjects().delete(org, project.id(), idempotencyKey + ":compensation", correlation, project.revision());
-                throw exception;
-            }
-            String status = allocations.stream().anyMatch(value -> !diagnostics.active(org, value.id()).isEmpty()) ? "SAVED_WITH_CONFLICTS" : allocations.isEmpty() ? "SAVED_WITH_PENDING" : "SAVED";
-            return new UnifiedProjectResponse(project, allocations, status, "COMPLETE");
-        });
+        PlanningOperationResponse operation = startUnified(org, request, idempotencyKey, correlationId);
+        if ("COMPLETED".equals(operation.status())) return mapper.convertValue(operation.result(), UnifiedProjectResponse.class);
+        throw new OperationInProgressException("Unified project creation is " + operation.status());
     }
+
+    public PlanningOperationResponse startUnified(UUID org, UnifiedProjectRequest request, String idempotencyKey, UUID correlationId) {
+        String key = idempotencyKey.trim();
+        JsonNode payload = mapper.valueToTree(request);
+        ObjectNode envelope = mapper.createObjectNode().put("operationType", "CREATE_UNIFIED_PROJECT"); envelope.set("payload", payload);
+        String fingerprint = fingerprint(envelope);
+        UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
+        UUID operationId = UUID.randomUUID();
+        PlanningOperationResponse operation = transactionTemplate.execute(tx -> operations.createOrGet(org, operationActor, "CREATE_UNIFIED_PROJECT", key, fingerprint, correlation, operationId, payload));
+        if ("COMPLETED".equals(operation.status()) || "COMPENSATED".equals(operation.status())) return operation;
+        runUnified(org, operation.id());
+        return operations.find(org, operation.id()).orElseThrow();
+    }
+
+    @Scheduled(fixedDelayString = "${teamflow.saga.poll-ms:1000}")
+    public void recoverUnifiedSagas() {
+        if (operations == null || transactionTemplate == null || sagaSteps == null) return;
+        try {
+            operations.claimNextSaga(sagaOwner(), OffsetDateTime.now(), sagaLease()).ifPresent(this::runClaimedSaga);
+        } catch (DataAccessException ignored) {
+            // Database interruption is retried on the next poll; it must not stop the scheduler.
+        }
+    }
+
+    private void runUnified(UUID org, UUID operationId) {
+        operations.claim(org, operationId, sagaOwner(), OffsetDateTime.now(), sagaLease()).ifPresent(this::runClaimedSaga);
+    }
+
+    private void runClaimedSaga(PlanningOperationResponse operation) {
+        UUID org = operation.organizationId(); UUID id = operation.id(); String owner = sagaOwner();
+        try {
+            UnifiedProjectRequest request = mapper.convertValue(operationRequest(org, id), UnifiedProjectRequest.class);
+            UUID correlation = operation.correlationId();
+            sagaSteps.ensure(org, id, "CREATE_PROJECT", "REMOTE_CREATE_PROJECT");
+            RemoteProject project = remoteProjectStep(org, operation, request, correlation, owner);
+            operations.recordProject(org, id, owner, project.id(), project.revision());
+            sagaSteps.ensure(org, id, "PERSIST_ALLOCATIONS", "LOCAL_ALLOCATIONS");
+            List<PreparedParticipation> prepared = prepareParticipations(org, project, request);
+            List<AllocationResponse> allocations;
+            Optional<PlanningOperationStepRepository.Step> savedStep = sagaSteps.find(org, id, "PERSIST_ALLOCATIONS");
+            List<AllocationResponse> existing = repo.allocations(org, project.id(), null, null, null, null);
+            if (savedStep.isPresent() && "COMPLETED".equals(savedStep.get().status())) {
+                allocations = mapper.convertValue(savedStep.get().result(), mapper.getTypeFactory().constructCollectionType(List.class, AllocationResponse.class));
+            } else if (savedStep.isPresent() && "PROCESSING".equals(savedStep.get().status()) && existing.size() >= prepared.size()) {
+                allocations = existing;
+                sagaSteps.complete(org, id, "PERSIST_ALLOCATIONS", mapper.valueToTree(allocations));
+            } else {
+                sagaSteps.resetExpired(org, id, "PERSIST_ALLOCATIONS");
+                sagaSteps.processing(org, id, "PERSIST_ALLOCATIONS", owner, OffsetDateTime.now().plus(sagaLeaseDuration));
+                allocations = transactionTemplate.execute(tx -> {
+                    repo.lockOrganization(org);
+                    List<AllocationResponse> values = new ArrayList<>();
+                    for (PreparedParticipation item : prepared) values.add(repo.saveAllocation(org, item.request(), item.members(), item.periodMode()));
+                    return values;
+                });
+                sagaSteps.complete(org, id, "PERSIST_ALLOCATIONS", mapper.valueToTree(allocations));
+            }
+            List<AllocationResponse> evaluated = new ArrayList<>();
+            for (AllocationResponse allocation : allocations) evaluated.add(refreshDiagnostics(org, allocation).allocation());
+            String status = evaluated.stream().anyMatch(value -> !diagnostics.active(org, value.id()).isEmpty()) ? "SAVED_WITH_CONFLICTS" : evaluated.isEmpty() ? "SAVED_WITH_PENDING" : "SAVED";
+            UnifiedProjectResponse result = new UnifiedProjectResponse(project, evaluated, status, "COMPLETE");
+            if (!operations.completeOwned(org, id, owner, 200, mapper.valueToTree(result), "COMPLETED")) throw new IllegalStateException("Saga ownership was lost before completion");
+        } catch (RemoteDependencyException dependency) {
+            retrySaga(org, id, owner, dependency);
+        } catch (OperationInProgressException ignored) {
+            // Another owner still holds a step lease; the polling executor will retry later.
+        } catch (RuntimeException failure) {
+            compensateOrRecover(operation, owner, failure);
+        }
+    }
+
+    private RemoteProject remoteProjectStep(UUID org, PlanningOperationResponse operation, UnifiedProjectRequest request, UUID correlation, String owner) {
+        String key = operation.id() + ":project"; sagaSteps.ensure(org, operation.id(), "CREATE_PROJECT", "REMOTE_CREATE_PROJECT");
+        Optional<PlanningOperationStepRepository.Step> prior = sagaSteps.find(org, operation.id(), "CREATE_PROJECT");
+        if (prior.isPresent() && "COMPLETED".equals(prior.get().status())) return mapper.convertValue(prior.get().result(), RemoteProject.class);
+        sagaSteps.resetExpired(org, operation.id(), "CREATE_PROJECT");
+        if (!sagaSteps.processing(org, operation.id(), "CREATE_PROJECT", owner, OffsetDateTime.now().plus(sagaLease()))) throw new OperationInProgressException("Project creation step is already owned");
+        Map<String,Object> body = new LinkedHashMap<>(); body.put("identification", request.identification()); body.put("client", request.client()); body.put("description", request.description()); body.put("plannedStartDate", request.plannedStartDate()); body.put("plannedEndDate", request.plannedEndDate()); body.put("estimatedDurationDays", request.estimatedDurationDays()); body.put("priority", request.priority()); body.put("continuousExecution", request.continuousExecution()); body.put("desiredPeople", request.desiredPeople()); body.put("localities", request.localities() == null ? List.of() : request.localities().stream().map(v -> Map.of("identification", v.identification())).toList());
+        RemoteProject project = requireProjects().create(org, body, key, correlation);
+        sagaSteps.complete(org, operation.id(), "CREATE_PROJECT", mapper.valueToTree(project));
+        return project;
+    }
+
+    private List<PreparedParticipation> prepareParticipations(UUID org, RemoteProject project, UnifiedProjectRequest request) {
+        List<PreparedParticipation> values = new ArrayList<>();
+        for (UnifiedProjectRequest.UnifiedParticipation p : Optional.ofNullable(request.participations()).orElse(List.of())) {
+            String type = normalizeType(p.resourceType()); validateDates(p.startDate(), p.endDate()); validateResourceReference(org, type, p.resourceId());
+            AllocationRequest allocation = new AllocationRequest(project.id(), type, p.resourceId(), p.startDate(), p.endDate(), false);
+            Set<UUID> members = snapshotMembers(org, allocation);
+            values.add(new PreparedParticipation(allocation, members, p.periodMode() == null ? "INHERITED" : p.periodMode().toUpperCase()));
+        }
+        return values;
+    }
+
+    private JsonNode operationRequest(UUID org, UUID id) { return operations.requestBody(org, id).orElseThrow(() -> new IllegalStateException("Saga request body is unavailable")); }
+
+    private void retrySaga(UUID org, UUID id, String owner, RuntimeException failure) {
+        PlanningOperationResponse current = operations.find(org, id).orElseThrow();
+        int attempt = current.attemptCount() == null ? 1 : current.attemptCount();
+        if (attempt >= sagaRetryPolicy.maxAttempts()) {
+            operations.failOwned(org, id, owner, current.projectId() == null ? "FAILED" : "RECOVERY_REQUIRED", "RETRY_EXHAUSTED", failure.getMessage());
+            return;
+        }
+        OffsetDateTime next = OffsetDateTime.now().plus(sagaRetryPolicy.delay(attempt, new Random(id.getLeastSignificantBits() ^ attempt)));
+        sagaSteps.retry(org, id, "CREATE_PROJECT", next, "REMOTE_DEPENDENCY_UNAVAILABLE", failure.getMessage());
+        operations.retryOwned(org, id, owner, next, "REMOTE_DEPENDENCY_UNAVAILABLE", failure.getMessage());
+    }
+
+    private void compensateOrRecover(PlanningOperationResponse initial, String owner, RuntimeException failure) {
+        UUID org = initial.organizationId(), id = initial.id();
+        PlanningOperationResponse current = operations.find(org, id).orElse(initial);
+        if (current.projectId() == null || current.projectRevision() == null) {
+            operations.failOwned(org, id, owner, "FAILED", "STRUCTURAL_FAILURE", failure.getMessage());
+            return;
+        }
+        if (!operations.setCompensating(org, id, owner)) return;
+        String key = id + ":compensation";
+        try {
+            requireProjects().delete(org, current.projectId(), key, current.correlationId(), current.projectRevision());
+            operations.failOwned(org, id, owner, "COMPENSATED", "SAGA_COMPENSATED", failure.getMessage());
+        } catch (RemoteDependencyException exception) {
+            operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COMPENSATION_UNCONFIRMED", exception.getMessage());
+        }
+    }
+
+    private String sagaOwner() { return sagaOwnerId; }
+    private Duration sagaLease() { return sagaLeaseDuration; }
+    private record PreparedParticipation(AllocationRequest request, Set<UUID> members, String periodMode) {}
 
     public DirectAllocationResponse updateDirect(UUID org, UUID id, DirectAllocationUpdateRequest request, String idempotencyKey, UUID correlationId) {
         requireIdempotencyKey(idempotencyKey);

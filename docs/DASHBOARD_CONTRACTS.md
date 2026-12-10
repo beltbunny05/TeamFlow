@@ -138,3 +138,14 @@ Headers obrigatórios: `X-Organization-Id` e `Idempotency-Key`; `X-Correlation-I
 Resposta: `UnifiedProjectResponse` com `project`, `allocations`, `persistenceStatus` e `evaluationStatus`. Estados possíveis incluem `SAVED`, `SAVED_WITH_CONFLICTS`, `SAVED_WITH_PENDING` e `SAVED_WITH_INCOMPLETE_EVALUATION`. A resposta não representa atomicidade entre bancos; em caso de falha após criação remota, a compensação lógica é tentada e o `X-Operation-Id` permite recuperação.
 
 O Project Service mantém compatibilidade com `POST /projects` sem idempotência e `PUT /projects/{id}` legado. Alterações versionadas usam `Idempotency-Key` e `If-Match`; exclusão lógica usa `DELETE /projects/{id}`, e restauração usa `POST /projects/{id}/restore`, ambos com revisão esperada.
+### Estado da criação unificada (Etapa 37.3.1)
+
+Além da resposta final de `POST /planning/projects`, uma operação pode permanecer pendente:
+
+```http
+POST /planning/projects
+X-Organization-Id: <org>
+Idempotency-Key: create-2026-001
+```
+
+Nesse caso o serviço retorna `202 Accepted`, `X-Operation-Id` e um `PlanningOperationResponse` com `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `RECOVERY_REQUIRED` ou estado terminal. O mesmo estado pode ser consultado por `GET /planning/operations/{id}` ou `GET /planning/operations/by-key?key=create-2026-001`, sempre com `X-Organization-Id`. O frontend não coordena retries e não deve considerar `202` como projeto concluído.

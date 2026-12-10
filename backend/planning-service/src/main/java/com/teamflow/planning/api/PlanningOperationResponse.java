@@ -16,5 +16,11 @@ public record PlanningOperationResponse(
         Integer resultStatus,
         JsonNode result,
         String errorCode,
-        String errorMessage) {
+        String errorMessage,
+        String currentStep,
+        Integer attemptCount,
+        OffsetDateTime nextAttemptAt,
+        String leaseOwner,
+        UUID projectId,
+        Long projectRevision) {
 }
