@@ -438,3 +438,42 @@ Também foi validada a consulta pelo `operationId` e pela mesma `Idempotency-Key
 Durante uma execução distribuída anterior, foi observado um defeito real: o Project Service já havia concluído a exclusão lógica compensatória, mas o Planning Service permanecera em `RECOVERY_REQUIRED` após perder a resposta. A correção restringe a reivindicação de `RECOVERY_REQUIRED` ao passo `COMPENSATE_PROJECT` e repete a compensação com a mesma chave idempotente. A regressão PostgreSQL `reclaimsRecoveryRequiredCompensationForIdempotentReplay` foi aprovada; não foi feita uma nova simulação artificial de perda de resposta para declarar B ou F aprovados.
 
 A etapa não pode ser classificada como integralmente concluída: B, C, F, G e I permanecem bloqueados por ausência de mecanismos de falha controlada necessários para demonstrar as janelas distribuídas. Isso não é substituído por mocks nem por testes transacionais locais.
+
+### Conclusão da validação distribuída — execução 1796947992
+
+Os bloqueadores de infraestrutura foram resolvidos exclusivamente no ambiente de teste. `tests/distributed/proxy/` contém um proxy Python de biblioteca padrão que encaminha para o Project Service real, preserva `Idempotency-Key`, `X-Organization-Id` e `If-Match`, retém/descarta/libera respostas e registra eventos. O proxy também interpreta `Transfer-Encoding: chunked`, correção necessária para que o corpo enviado pelo `RestClient` não chegasse vazio ao Project Service.
+
+O Compose isolado executa duas instâncias reais do Planning Service (`planning-a` e `planning-b`) contra o mesmo PostgreSQL do Planning, além de Project e Team reais. O runner é `tests/distributed/run-saga-acceptance.sh`; os resultados ficam em `tests/distributed/results/`. A sincronização usa eventos do proxy, estado persistido, banco remoto e leases; somente a expiração deliberada do lease em G usa espera fixa.
+
+Comando reproduzível:
+
+```bash
+docker info
+docker compose version
+docker compose ps
+docker compose config --quiet
+docker compose -p teamflow-saga -f docker-compose.yml -f tests/distributed/docker-compose.saga.yml build planning-service project-proxy
+bash tests/distributed/run-saga-acceptance.sh
+```
+
+| Cenário | Resultado | Evidência observada |
+|---|---|---|
+| A — criação normal | APROVADO | Operação `13d6c400-d7c5-4469-b9f8-314a51949833` `COMPLETED`; projeto `8eae0663-3451-40aa-ac57-7d4b22526efc`; 2 participações. |
+| B — resposta remota perdida | APROVADO | Operação `1cc67b78-4e9f-4c24-bad2-03ebf67dbef9` `COMPLETED`, `attemptCount=2`; `response_dropped` após HTTP 200 remoto e replay com a mesma chave; projeto único `5eec27e6-95a7-4d4e-a193-8e0e22add044`. |
+| C — reinicialização após gravação remota | APROVADO | Operação `b2e4c000-eff7-4106-8691-f39fef771f97` `COMPLETED`, `attemptCount=2`; `response_held`, `SIGKILL`, reinício com o mesmo banco e replay; projeto único `08cbc44f-f16b-4457-a392-c4c8c6b0b7b5`. |
+| D — indisponibilidade temporária | APROVADO | Operação `4ba29387-a931-4d72-a588-3144d06a69ca` `COMPLETED`, `attemptCount=5`; 4 falhas de encaminhamento e recuperação após o Project retornar. |
+| E — falha definitiva e compensação | APROVADO | Operação `591549a1-c45d-4432-856e-e275305c6c43` `COMPENSATED`; projeto `4c1a05e9-093b-4e28-a991-564c5f0055b2` com exclusão lógica e sem exclusão física. |
+| F — interrupção durante compensação | APROVADO | Operação `39ec8d6f-061a-404f-aab6-b5386c3fdf3f` `COMPENSATED`, `attemptCount=2`; DELETE remoto HTTP 200 retido, `planning-a` encerrado abruptamente e compensação retomada com a mesma chave. |
+| G — disputa entre instâncias | APROVADO | Operação `5cc8d5af-2a99-4861-8a2d-1677470d9104` `COMPLETED`, `attemptCount=2`; A/B executaram o mesmo fluxo, o lease expirou e o segundo POST idempotente reutilizou o projeto `6ff0ec8b-1865-4f99-b101-7f8dc4b1e898`. |
+| H — conflitos operacionais | APROVADO | Operação `aafc5a62-1e33-4ece-b4bd-822a857d8884` `COMPLETED`; 2 participações e conflito persistido sem compensação. |
+| I — compensação obsoleta | APROVADO | Operação `beea6331-73f8-48d6-93cf-f200911a743f` `RECOVERY_REQUIRED`; atualização legítima elevou a revisão 0→1 e a compensação recebeu HTTP 409 `STALE_PROJECT_REVISION`, preservando o projeto. |
+
+I é aprovado como comportamento seguro de concorrência; `RECOVERY_REQUIRED` não representa conclusão da compensação. A consulta do cenário A por `operationId` e por `Idempotency-Key` retornou HTTP 200 na organização de teste e HTTP 404 com `88888888-8888-8888-8888-888888888888`. Os quatro health checks isolados retornaram HTTP 200.
+
+#### Defeitos encontrados e corrigidos
+
+Além do parser chunked do proxy, foi corrigida a classificação de `409 STALE_PROJECT_REVISION` em `RemoteRevisionConflictException`, impedindo retry automático de compensação insegura. A suíte completa revelou ainda que `error_code <> 'COMPENSATION_STALE_REVISION'` excluía `NULL` pela semântica SQL e impedia replay normal. As consultas passaram a usar `IS DISTINCT FROM`; o teste de regressão foi aprovado.
+
+Resultados finais: Planning 49/49, Project 6/6, Team 5/5, Identity 1/1, frontend 42/42 e build Vite aprovado. Compose operacional/isolado e `git diff --check` foram validados; o build Docker de Planning e do proxy passou. Os avisos Hikari/Surefire ocorreram no encerramento do runner Testcontainers, sem falha funcional. O `Terminated: 15` do cenário I é a interrupção deliberada do curl de teste.
+
+Limitações restantes: não há atomicidade distribuída XA/2PC, autenticação definitiva ou proteção contra alterações externas fora da Saga. A Etapa 37.3.2 não foi iniciada.

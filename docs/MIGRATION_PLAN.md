@@ -324,3 +324,13 @@ O executor ainda cobre exclusivamente `CREATE_UNIFIED_PROJECT`. Não foram imple
 O ambiente reproduzível em `tests/distributed/` executou Planning, Project e Team reais com PostgreSQL isolado. A, D, E e H foram aprovados: criação com múltiplas participações, retry após indisponibilidade, compensação lógica e persistência de conflito operacional. B, C, F, G e I permanecem bloqueados por falta de injeção determinística de falhas em pontos específicos e, no caso de G, de uma segunda instância real do executor no Compose de teste. A conclusão da 37.3.1 permanece condicionada a esses cenários.
 
 Foi corrigida a recuperação de compensação em `RECOVERY_REQUIRED`: o executor pode reivindicar exclusivamente o passo persistido `COMPENSATE_PROJECT` e repetir a chamada com a chave idempotente original. Isso trata o caso observado de efeito remoto confirmado com resposta perdida, sem declarar atomicidade distribuída. O teste de integração PostgreSQL correspondente foi aprovado (10/10).
+
+### Atualização — conclusão distribuída da Etapa 37.3.1
+
+Os bloqueios de validação foram resolvidos no ambiente de testes, sem alteração do Compose operacional: `tests/distributed/proxy/` fornece retenção, descarte e liberação determinísticos de respostas do Project Service real; `tests/distributed/docker-compose.saga.yml` executa duas instâncias reais do Planning Service sobre o mesmo PostgreSQL; `run-saga-acceptance.sh` sincroniza por eventos, estado persistido, projeto remoto e leases.
+
+Na execução `1796947992`, os cenários A–I foram aprovados. A, B, C, D, E, F, G e H terminaram respectivamente em `COMPLETED`, `COMPLETED`, `COMPLETED`, `COMPLETED`, `COMPENSATED`, `COMPENSATED`, `COMPLETED` e `COMPLETED`. I terminou em `RECOVERY_REQUIRED` por motivo esperado: a compensação encontrou revisão obsoleta e foi rejeitada, preservando a alteração posterior. Esse estado é aprovação da proteção de concorrência, não conclusão da compensação.
+
+A correção de `RemoteRevisionConflictException` e da consulta SQL com `IS DISTINCT FROM` foi incorporada ao planejamento de manutenção. A infraestrutura de teste usa Python padrão e não cria dependência de produção. Os testes reais dos quatro serviços, frontend, builds Docker/Maven e configurações Compose foram executados; os números e comandos estão em `docs/TESTING.md`.
+
+O roadmap permanece em 37.3.1 concluída para revisão e 37.3.2 como próxima etapa ainda não autorizada. Não foram introduzidas XA/2PC, mensageria, autenticação ou novas operações de negócio.

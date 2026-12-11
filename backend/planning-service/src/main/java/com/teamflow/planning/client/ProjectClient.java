@@ -57,7 +57,12 @@ public class ProjectClient {
             return client.delete().uri("/projects/{id}", projectId).header("X-Organization-Id", organizationId.toString())
                     .header("Idempotency-Key", idempotencyKey).header("X-Correlation-Id", correlationId.toString())
                     .header("If-Match", Long.toString(revision)).retrieve().body(RemoteProject.class);
-        } catch (RestClientResponseException exception) { throw dependency("Project Service returned " + exception.getStatusCode(), exception); }
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 409) {
+                throw new RemoteRevisionConflictException("Project compensation revision is stale", exception);
+            }
+            throw dependency("Project Service returned " + exception.getStatusCode(), exception);
+        }
         catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
     }
 

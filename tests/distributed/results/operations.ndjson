@@ -1,53 +1,99 @@
 {
   "label": "A",
-  "key": "saga-a-1796944060",
-  "operationId": "e87b9a48-00a3-4ce5-bfad-294edbf41a23",
+  "result": "APROVADO",
+  "key": "saga-a-1796947992",
+  "operationId": "13d6c400-d7c5-4469-b9f8-314a51949833",
   "state": "COMPLETED",
-  "result": "APROVADO"
-}
-{
-  "label": "H",
-  "key": "saga-h-1796944060",
-  "operationId": "ececad19-4ff1-4598-8ad6-349413f56a34",
-  "state": "COMPLETED",
-  "result": "APROVADO"
-}
-{
-  "label": "E",
-  "key": "saga-e-1796944060",
-  "operationId": "4ef53fb3-1c53-45cf-b7cb-15252304b62f",
-  "state": "COMPENSATED",
-  "result": "APROVADO"
-}
-{
-  "label": "D",
-  "key": "saga-d-1796944061",
-  "operationId": "3b3ef94f-0baa-4190-870b-391ca80ed063",
-  "state": "COMPLETED",
-  "result": "APROVADO"
+  "projectId": "8eae0663-3451-40aa-ac57-7d4b22526efc",
+  "attemptCount": 1,
+  "executorOwner": "",
+  "reason": ""
 }
 {
   "label": "B",
-  "result": "BLOQUEADO",
-  "reason": "Resposta HTTP descartada depois do commit remoto; falta proxy/hook de teste determinístico."
+  "result": "APROVADO",
+  "key": "saga-b-1796947992",
+  "operationId": "1cc67b78-4e9f-4c24-bad2-03ebf67dbef9",
+  "state": "COMPLETED",
+  "projectId": "5eec27e6-95a7-4d4e-a193-8e0e22add044",
+  "attemptCount": 2,
+  "executorOwner": "",
+  "reason": ""
 }
 {
   "label": "C",
-  "result": "BLOQUEADO",
-  "reason": "Encerramento entre o commit remoto e o registro local; falta janela de falha determinística."
+  "result": "APROVADO",
+  "key": "saga-c-1796947992",
+  "operationId": "b2e4c000-eff7-4106-8691-f39fef771f97",
+  "state": "COMPLETED",
+  "projectId": "08cbc44f-f16b-4457-a392-c4c8c6b0b7b5",
+  "attemptCount": 2,
+  "executorOwner": "",
+  "reason": ""
+}
+{
+  "label": "D",
+  "result": "APROVADO",
+  "key": "saga-d-1796947992",
+  "operationId": "4ba29387-a931-4d72-a588-3144d06a69ca",
+  "state": "COMPLETED",
+  "projectId": "452cfb14-d5eb-4afc-9eb7-e9a62a1e6f68",
+  "attemptCount": 5,
+  "executorOwner": "",
+  "reason": ""
+}
+{
+  "label": "E",
+  "result": "APROVADO",
+  "key": "saga-e-1796947992",
+  "operationId": "591549a1-c45d-4432-856e-e275305c6c43",
+  "state": "COMPENSATED",
+  "projectId": "4c1a05e9-093b-4e28-a991-564c5f0055b2",
+  "attemptCount": 1,
+  "executorOwner": "",
+  "reason": ""
 }
 {
   "label": "F",
-  "result": "BLOQUEADO",
-  "reason": "Interrupção durante COMPENSATE_PROJECT; falta hook de teste determinístico."
+  "result": "APROVADO",
+  "key": "saga-f-1796947992",
+  "operationId": "39ec8d6f-061a-404f-aab6-b5386c3fdf3f",
+  "state": "COMPENSATED",
+  "projectId": "ce3aefe9-ad5d-4179-b8b5-c40a21085828",
+  "attemptCount": 2,
+  "executorOwner": "",
+  "reason": ""
 }
 {
   "label": "G",
-  "result": "BLOQUEADO",
-  "reason": "Duas instâncias reais do Planning não estão definidas no Compose isolado atual."
+  "result": "APROVADO",
+  "key": "saga-g-1796947992",
+  "operationId": "5cc8d5af-2a99-4861-8a2d-1677470d9104",
+  "state": "COMPLETED",
+  "projectId": "6ff0ec8b-1865-4f99-b101-7f8dc4b1e898",
+  "attemptCount": 2,
+  "executorOwner": "planning-a@4228fac8-eb33-47c8-a803-59ff0918489d",
+  "reason": ""
+}
+{
+  "label": "H",
+  "result": "APROVADO",
+  "key": "saga-h-1796947992",
+  "operationId": "aafc5a62-1e33-4ece-b4bd-822a857d8884",
+  "state": "COMPLETED",
+  "projectId": "0dafe10e-f951-49da-8898-c69900661691",
+  "attemptCount": 1,
+  "executorOwner": "",
+  "reason": ""
 }
 {
   "label": "I",
-  "result": "BLOQUEADO",
-  "reason": "Alteração concorrente durante compensação exige injeção de falha e corrida determinística ainda não disponível."
+  "result": "APROVADO",
+  "key": "saga-i-1796947992",
+  "operationId": "beea6331-73f8-48d6-93cf-f200911a743f",
+  "state": "RECOVERY_REQUIRED",
+  "projectId": "4197b4f2-dfbe-4236-b790-66931abe8a1f",
+  "attemptCount": 1,
+  "executorOwner": "",
+  "reason": ""
 }

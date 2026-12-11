@@ -227,6 +227,8 @@ public class PlanningService {
         try {
             requireProjects().delete(org, current.projectId(), key, current.correlationId(), current.projectRevision());
             operations.failOwned(org, id, owner, "COMPENSATED", "SAGA_COMPENSATED", failure.getMessage());
+        } catch (RemoteRevisionConflictException exception) {
+            operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COMPENSATION_STALE_REVISION", exception.getMessage());
         } catch (RemoteDependencyException exception) {
             operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COMPENSATION_UNCONFIRMED", exception.getMessage());
         }

@@ -15,5 +15,73 @@ services:
       TEAMFLOW_SAGA_INITIAL_DELAY_MS: 250
       TEAMFLOW_SAGA_MAX_DELAY_MS: 2000
 
+  project-proxy:
+    build:
+      context: ./tests/distributed/proxy
+    environment:
+      TARGET_URL: http://project-service:8083
+      PORT: 8085
+    ports:
+      - "18090:8085"
+    depends_on:
+      project-service:
+        condition: service_healthy
+
+  planning-a:
+    image: teamflow-saga-planning-service:latest
+    environment:
+      SERVER_PORT: 8084
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: planning_db
+      DB_USER: teamflow
+      DB_PASSWORD: teamflow_local_only
+      TEAM_SERVICE_URL: http://team-service:8082
+      PROJECT_SERVICE_URL: http://project-proxy:8085
+      TEAMFLOW_DEFAULT_ORGANIZATION_ID: 77777777-7777-7777-7777-777777777777
+      TEAMFLOW_OPERATION_ACTOR: planning-a
+      TEAMFLOW_SAGA_POLL_MS: 250
+      TEAMFLOW_SAGA_LEASE_SECONDS: 3
+      TEAMFLOW_SAGA_MAX_ATTEMPTS: 8
+      TEAMFLOW_SAGA_INITIAL_DELAY_MS: 250
+      TEAMFLOW_SAGA_MAX_DELAY_MS: 2000
+    ports:
+      - "18084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      team-service:
+        condition: service_healthy
+      project-proxy:
+        condition: service_started
+
+  planning-b:
+    image: teamflow-saga-planning-service:latest
+    environment:
+      SERVER_PORT: 8084
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: planning_db
+      DB_USER: teamflow
+      DB_PASSWORD: teamflow_local_only
+      TEAM_SERVICE_URL: http://team-service:8082
+      PROJECT_SERVICE_URL: http://project-proxy:8085
+      TEAMFLOW_DEFAULT_ORGANIZATION_ID: 77777777-7777-7777-7777-777777777777
+      TEAMFLOW_OPERATION_ACTOR: planning-b
+      TEAMFLOW_SAGA_POLL_MS: 250
+      TEAMFLOW_SAGA_LEASE_SECONDS: 3
+      TEAMFLOW_SAGA_MAX_ATTEMPTS: 8
+      TEAMFLOW_SAGA_INITIAL_DELAY_MS: 250
+      TEAMFLOW_SAGA_MAX_DELAY_MS: 2000
+    ports:
+      - "18085:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      team-service:
+        condition: service_healthy
+      project-proxy:
+        condition: service_started
+
 volumes:
   saga-postgres-data:

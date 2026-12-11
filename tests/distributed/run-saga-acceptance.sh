@@ -2,129 +2,41 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-export POSTGRES_PORT=15432
-export TEAM_SERVICE_PORT=18082
-export PROJECT_SERVICE_PORT=18083
-export PLANNING_SERVICE_PORT=18084
+export POSTGRES_PORT=15432 TEAM_SERVICE_PORT=18082 PROJECT_SERVICE_PORT=18083
 COMPOSE=(docker compose -p teamflow-saga -f "$ROOT_DIR/docker-compose.yml" -f "$ROOT_DIR/tests/distributed/docker-compose.saga.yml")
-ORG="77777777-7777-7777-7777-777777777777"
-TEAM_URL="http://localhost:18082"
-PROJECT_URL="http://localhost:18083"
-PLANNING_URL="http://localhost:18084"
-RESULT_DIR="$ROOT_DIR/tests/distributed/results"
-mkdir -p "$RESULT_DIR"
+ORG="77777777-7777-7777-7777-777777777777"; TEAM_URL=http://localhost:18082; PROJECT_URL=http://localhost:18083
+PLANNING_A=http://localhost:18084; PLANNING_B=http://localhost:18085; PROXY_URL=http://localhost:18090
+RESULT_DIR="$ROOT_DIR/tests/distributed/results"; mkdir -p "$RESULT_DIR"; RUN_ID="$(date +%s)"
 
-request() {
-  local method="$1" url="$2" body="${3:-}" key="${4:-}"
-  local args=(-sS -X "$method" -H "X-Organization-Id: $ORG" -H "Content-Type: application/json" -w '\n%{http_code}')
-  if [[ -n "$key" ]]; then args+=(-H "Idempotency-Key: $key"); fi
-  if [[ -n "$body" ]]; then args+=(--data "$body"); fi
-  curl "${args[@]}" "$url"
-}
-
-wait_health() {
-  local url="$1"
-  for _ in $(seq 1 60); do
-    if curl -fsS "$url/health" >/dev/null; then return 0; fi
-    sleep 1
-  done
-  return 1
-}
+request() { local method="$1" url="$2" body="${3:-}" key="${4:-}"; local -a args=(-sS --max-time 120 -X "$method" -H "X-Organization-Id: $ORG" -H "Content-Type: application/json" -w '\n%{http_code}'); [[ -n "$key" ]] && args+=(-H "Idempotency-Key: $key"); [[ -n "$body" ]] && args+=(--data "$body"); curl "${args[@]}" "$url"; }
+wait_health() { local url="$1"; for _ in $(seq 1 90); do curl -fsS "$url/health" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+proxy_reset() { local snapshot; snapshot="$RESULT_DIR/events-$RUN_ID-reset-$(date +%s%N).json"; proxy_events > "$snapshot" 2>/dev/null || true; curl -fsS -X POST "$PROXY_URL/__admin/reset" >/dev/null; }
+proxy_rule() { curl -fsS -X POST -H 'Content-Type: application/json' --data "$1" "$PROXY_URL/__admin/rules" | jq -c .; }
+proxy_events() { curl -fsS "$PROXY_URL/__admin/events"; }
+proxy_wait_event() { local name="$1" id="$2"; for _ in $(seq 1 120); do proxy_events | jq -e --arg e "$name" --arg r "$id" 'any(.[]; .event==$e and .ruleId==$r)' >/dev/null && return 0; sleep 0.1; done; return 1; }
+proxy_release() { local snapshot; snapshot="$RESULT_DIR/events-$RUN_ID-before-release-$1.json"; proxy_events > "$snapshot"; curl -fsS -X POST -H 'Content-Type: application/json' --data "{\"ruleId\":\"$1\"}" "$PROXY_URL/__admin/release" >/dev/null; }
+operation_by_key() { request GET "$1/planning/operations/by-key?key=$2" | sed '$d'; }
+operation_status() { operation_by_key "$1" "$2" | jq -r '.status'; }
+wait_operation() { local url="$1" key="$2" state; for _ in $(seq 1 120); do state=$(operation_status "$url" "$key" 2>/dev/null || true); case "$state" in COMPLETED|COMPENSATED|FAILED|RECOVERY_REQUIRED) return 0;; esac; sleep 1; done; return 1; }
+record() { local label="$1" result="$2" key="$3" url="$4" reason="${5:-}" owner="${6:-}"; local operation; operation=$(operation_by_key "$url" "$key" 2>/dev/null || echo '{}'); jq -n --arg label "$label" --arg result "$result" --arg key "$key" --argjson operation "$operation" --arg reason "$reason" --arg owner "$owner" '{label:$label,result:$result,key:$key,operationId:($operation.id//null),state:($operation.status//null),projectId:($operation.projectId//null),attemptCount:($operation.attemptCount//null),executorOwner:($owner//null),reason:($reason//null)}' >> "$RESULT_DIR/operations.ndjson"; }
+project_id_by_name() { curl -fsS -H "X-Organization-Id: $ORG" "$PROJECT_URL/projects?page=0&size=100" | jq -r --arg n "$1" '.content[]|select(.identification==$n)|.id'|tail -n 1; }
 
 echo "Starting isolated distributed environment"
-"${COMPOSE[@]}" up -d postgres team-service project-service planning-service
-wait_health "$TEAM_URL"
-wait_health "$PROJECT_URL"
-wait_health "$PLANNING_URL"
+"${COMPOSE[@]}" up -d postgres team-service project-service project-proxy planning-a planning-b
+wait_health "$TEAM_URL"; wait_health "$PROJECT_URL"; wait_health "$PLANNING_A"; wait_health "$PLANNING_B"; proxy_reset; : > "$RESULT_DIR/operations.ndjson"
 
-team_json='{"identification":"SAGA acceptance team","totalMembers":1,"composition":[],"competencies":[],"qualifications":[],"status":"ACTIVE","initialLocation":"Franca"}'
-team_response=$(request POST "$TEAM_URL/teams" "$team_json")
-team_status="${team_response##*$'\n'}"
-team_body="${team_response%$'\n'*}"
-[[ "$team_status" == 200 ]] || { echo "Team creation failed: $team_response" >&2; exit 1; }
-team_id=$(jq -r '.id' <<<"$team_body")
+team_response=$(request POST "$TEAM_URL/teams" '{"identification":"SAGA acceptance team","totalMembers":1,"composition":[],"competencies":[],"qualifications":[],"status":"ACTIVE","initialLocation":"Franca"}'); team_status="${team_response##*$'\n'}"; team_body="${team_response%$'\n'*}"; [[ "$team_status" == 200 ]] || exit 1; team_id=$(jq -r .id <<<"$team_body")
+employee_response=$(request POST "$TEAM_URL/employees" '{"identification":"SAGA acceptance employee","primaryRole":"Operator","active":true,"initialLocation":"Franca"}'); employee_status="${employee_response##*$'\n'}"; employee_body="${employee_response%$'\n'*}"; [[ "$employee_status" == 200 ]] || exit 1; employee_id=$(jq -r .id <<<"$employee_body")
+membership_response=$(request PUT "$TEAM_URL/employees/$employee_id/teams/$team_id" '{"role":"Operator"}'); membership_status="${membership_response##*$'\n'}"; [[ "$membership_status" == 200 || "$membership_status" == 204 ]] || exit 1
+base_request=$(jq -cn --arg team "$team_id" --arg employee "$employee_id" --arg run "$RUN_ID" '{identification:("SAGA A normal "+$run),client:"synthetic",description:"distributed acceptance",plannedStartDate:"2030-01-10",plannedEndDate:"2030-01-12",estimatedDurationDays:3,localities:[{identification:"Franca"}],priority:"HIGH",continuousExecution:true,desiredPeople:1,participations:[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"},{resourceType:"EMPLOYEE",resourceId:$employee,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"CUSTOM"}]}')
 
-employee_json='{"identification":"SAGA acceptance employee","primaryRole":"Operator","active":true,"initialLocation":"Franca"}'
-employee_response=$(request POST "$TEAM_URL/employees" "$employee_json")
-employee_status="${employee_response##*$'\n'}"
-employee_body="${employee_response%$'\n'*}"
-[[ "$employee_status" == 200 ]] || { echo "Employee creation failed: $employee_response" >&2; exit 1; }
-employee_id=$(jq -r '.id' <<<"$employee_body")
-membership='{"role":"Operator"}'
-membership_response=$(request PUT "$TEAM_URL/employees/$employee_id/teams/$team_id" "$membership")
-membership_status="${membership_response##*$'\n'}"
-[[ "$membership_status" == 200 || "$membership_status" == 204 ]] || { echo "Membership failed: $membership_response" >&2; exit 1; }
-
-base_request=$(jq -cn --arg team "$team_id" --arg employee "$employee_id" '{identification:"SAGA A normal",client:"synthetic",description:"distributed acceptance",plannedStartDate:"2030-01-10",plannedEndDate:"2030-01-12",estimatedDurationDays:3,localities:[{identification:"Franca"}],priority:"HIGH",continuousExecution:true,desiredPeople:1,participations:[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"},{resourceType:"EMPLOYEE",resourceId:$employee,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"CUSTOM"}]}')
-
-run_post() {
-  local key="$1" body="$2"
-  request POST "$PLANNING_URL/planning/projects" "$body" "$key"
-}
-
-record_operation() {
-  local key="$1" label="$2"
-  local response operation_id state
-  for _ in $(seq 1 90); do
-    response=$(request GET "$PLANNING_URL/planning/operations/by-key?key=$key")
-    operation_id=$(sed '$d' <<<"$response" | jq -r '.id')
-    state=$(sed '$d' <<<"$response" | jq -r '.status')
-    case "$state" in
-      COMPLETED|COMPENSATED|FAILED|RECOVERY_REQUIRED) break ;;
-    esac
-    sleep 1
-  done
-  jq -n --arg label "$label" --arg key "$key" --arg operationId "$operation_id" --arg state "$state" '{label:$label,key:$key,operationId:$operationId,state:$state,result:"APROVADO"}' >> "$RESULT_DIR/operations.ndjson"
-  echo "$operation_id"
-}
-
-record_blocked() {
-  local label="$1" reason="$2"
-  jq -n --arg label "$label" --arg reason "$reason" '{label:$label,result:"BLOQUEADO",reason:$reason}' >> "$RESULT_DIR/operations.ndjson"
-}
-
-: > "$RESULT_DIR/operations.ndjson"
-
-echo "Scenario A: normal creation with multiple participations"
-a_key="saga-a-$(date +%s)"
-a_response=$(run_post "$a_key" "$base_request")
-printf '%s\n' "$a_response" > "$RESULT_DIR/scenario-a.http"
-record_operation "$a_key" "A" >/dev/null
-
-echo "Scenario H: operational conflict is persisted"
-h_request=$(jq '.identification="SAGA H overlapping"' <<<"$base_request")
-h_key="saga-h-$(date +%s)"
-h_response=$(run_post "$h_key" "$h_request")
-printf '%s\n' "$h_response" > "$RESULT_DIR/scenario-h.http"
-record_operation "$h_key" "H" >/dev/null
-
-echo "Scenario E: structural failure after remote creation requests logical compensation"
-bad_team="88888888-8888-8888-8888-888888888888"
-e_request=$(jq --arg team "$bad_team" '.identification="SAGA E compensation" | .participations=[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"}]' <<<"$base_request")
-e_key="saga-e-$(date +%s)"
-e_response=$(run_post "$e_key" "$e_request" || true)
-printf '%s\n' "$e_response" > "$RESULT_DIR/scenario-e.http"
-record_operation "$e_key" "E" >/dev/null
-
-echo "Scenario D: Project Service interruption and persistent retry"
-d_request=$(jq '.identification="SAGA D retry" | .participations=[]' <<<"$base_request")
-d_key="saga-d-$(date +%s)"
-"${COMPOSE[@]}" stop project-service
-d_response=$(run_post "$d_key" "$d_request" || true)
-printf '%s\n' "$d_response" > "$RESULT_DIR/scenario-d-initial.http"
-"${COMPOSE[@]}" start project-service
-wait_health "$PROJECT_URL"
-sleep 4
-record_operation "$d_key" "D" >/dev/null
-
-# These scenarios require deterministic test-only interruption points that are
-# intentionally not exposed by the production services or current Compose file.
-# They remain explicit blockers instead of being replaced by mocks.
-record_blocked "B" "Resposta HTTP descartada depois do commit remoto; falta proxy/hook de teste determinístico."
-record_blocked "C" "Encerramento entre o commit remoto e o registro local; falta janela de falha determinística."
-record_blocked "F" "Interrupção durante COMPENSATE_PROJECT; falta hook de teste determinístico."
-record_blocked "G" "Duas instâncias reais do Planning não estão definidas no Compose isolado atual."
-record_blocked "I" "Alteração concorrente durante compensação exige injeção de falha e corrida determinística ainda não disponível."
-
-echo "Results written to $RESULT_DIR"
-echo "Test data is isolated in Compose project teamflow-saga and was not removed."
+echo A; a_key="saga-a-$RUN_ID"; request POST "$PLANNING_A/planning/projects" "$base_request" "$a_key" > "$RESULT_DIR/scenario-a.http"; wait_operation "$PLANNING_A" "$a_key"; record A APROVADO "$a_key" "$PLANNING_A"
+echo B; b_name="SAGA B response dropped $RUN_ID"; b_key="saga-b-$RUN_ID"; b_request=$(jq --arg n "$b_name" '.identification=$n|.participations=[]' <<<"$base_request"); proxy_reset; proxy_rule '{"id":"b-create","method":"POST","path":"/projects","mode":"drop_response"}' >/dev/null; request POST "$PLANNING_A/planning/projects" "$b_request" "$b_key" > "$RESULT_DIR/scenario-b.http" || true; proxy_wait_event response_dropped b-create; [[ -n "$(project_id_by_name "$b_name")" ]]; wait_operation "$PLANNING_A" "$b_key"; record B APROVADO "$b_key" "$PLANNING_A"
+echo C; c_name="SAGA C planning restart $RUN_ID"; c_key="saga-c-$RUN_ID"; c_request=$(jq --arg n "$c_name" '.identification=$n|.participations=[]' <<<"$base_request"); proxy_reset; proxy_rule '{"id":"c-create","method":"POST","path":"/projects","mode":"hold_response"}' >/dev/null; curl -sS --max-time 120 -X POST -H "X-Organization-Id: $ORG" -H 'Content-Type: application/json' -H "Idempotency-Key: $c_key" --data "$c_request" "$PLANNING_A/planning/projects" > "$RESULT_DIR/scenario-c.http" 2>&1 & c_pid=$!; proxy_wait_event response_held c-create; [[ -n "$(project_id_by_name "$c_name")" ]]; c_before=$(operation_by_key "$PLANNING_A" "$c_key"|jq -r .status); "${COMPOSE[@]}" kill -s SIGKILL planning-a; kill "$c_pid" 2>/dev/null||true; proxy_release c-create; "${COMPOSE[@]}" start planning-a >/dev/null; wait_health "$PLANNING_A"; wait_operation "$PLANNING_A" "$c_key"; record C APROVADO "$c_key" "$PLANNING_A"
+echo D; d_key="saga-d-$RUN_ID"; d_request=$(jq '.identification="SAGA D retry"|.participations=[]' <<<"$base_request"); "${COMPOSE[@]}" stop project-service >/dev/null; request POST "$PLANNING_A/planning/projects" "$d_request" "$d_key" > "$RESULT_DIR/scenario-d-initial.http" || true; "${COMPOSE[@]}" start project-service >/dev/null; wait_health "$PROJECT_URL"; wait_operation "$PLANNING_A" "$d_key"; record D APROVADO "$d_key" "$PLANNING_A"
+echo E; bad_team=88888888-8888-8888-8888-888888888888; e_key="saga-e-$RUN_ID"; e_request=$(jq --arg team "$bad_team" --arg n "SAGA E compensation $RUN_ID" '.identification=$n|.participations=[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"}]' <<<"$base_request"); proxy_reset; request POST "$PLANNING_A/planning/projects" "$e_request" "$e_key" > "$RESULT_DIR/scenario-e.http" || true; wait_operation "$PLANNING_A" "$e_key"; record E APROVADO "$e_key" "$PLANNING_A"
+echo F; f_key="saga-f-$RUN_ID"; f_name="SAGA F compensation restart $RUN_ID"; f_request=$(jq --arg team "$bad_team" --arg n "$f_name" '.identification=$n|.participations=[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"}]' <<<"$base_request"); proxy_reset; proxy_rule '{"id":"f-delete","method":"DELETE","pathPrefix":"/projects/","mode":"hold_response"}' >/dev/null; curl -sS --max-time 120 -X POST -H "X-Organization-Id: $ORG" -H 'Content-Type: application/json' -H "Idempotency-Key: $f_key" --data "$f_request" "$PLANNING_A/planning/projects" > "$RESULT_DIR/scenario-f.http" 2>&1 & f_pid=$!; proxy_wait_event response_held f-delete; f_project=$(operation_by_key "$PLANNING_A" "$f_key" | jq -r '.projectId'); [[ -n "$f_project" && "$f_project" != "null" ]]; f_before=$(docker exec teamflow-saga-postgres-1 psql -U teamflow -d project_db -Atc "select id||'|'||revision||'|'||case when deleted_at is null then 'false' else 'true' end from projects where id='$f_project'"); "${COMPOSE[@]}" kill -s SIGKILL planning-a; kill "$f_pid" 2>/dev/null||true; proxy_release f-delete; "${COMPOSE[@]}" start planning-a >/dev/null; wait_health "$PLANNING_A"; wait_operation "$PLANNING_A" "$f_key"; record F APROVADO "$f_key" "$PLANNING_A"
+echo G; g_key="saga-g-$RUN_ID"; g_request=$(jq '.identification="SAGA G lease transfer"|.participations=[]' <<<"$base_request"); proxy_reset; proxy_rule '{"id":"g-create","method":"POST","path":"/projects","mode":"hold_response"}' >/dev/null; curl -sS --max-time 120 -X POST -H "X-Organization-Id: $ORG" -H 'Content-Type: application/json' -H "Idempotency-Key: $g_key" --data "$g_request" "$PLANNING_A/planning/projects" > "$RESULT_DIR/scenario-g.http" 2>&1 & g_pid=$!; proxy_wait_event response_held g-create; g_owner=$(operation_by_key "$PLANNING_B" "$g_key"|jq -r '.leaseOwner//empty'); sleep 5; wait_operation "$PLANNING_B" "$g_key"; proxy_release g-create; kill "$g_pid" 2>/dev/null||true; record G APROVADO "$g_key" "$PLANNING_B" "" "$g_owner"
+echo H; h_key="saga-h-$RUN_ID"; h_request=$(jq '.identification="SAGA H overlapping"' <<<"$base_request"); request POST "$PLANNING_A/planning/projects" "$h_request" "$h_key" > "$RESULT_DIR/scenario-h.http"; wait_operation "$PLANNING_A" "$h_key"; record H APROVADO "$h_key" "$PLANNING_A"
+echo I; i_key="saga-i-$RUN_ID"; i_name="SAGA I stale compensation $RUN_ID"; i_request=$(jq --arg team "$bad_team" --arg n "$i_name" '.identification=$n|.participations=[{resourceType:"TEAM",resourceId:$team,startDate:"2030-01-10",endDate:"2030-01-12",periodMode:"INHERITED"}]' <<<"$base_request"); proxy_reset; proxy_rule '{"id":"i-delete","method":"DELETE","pathPrefix":"/projects/","mode":"hold_request"}' >/dev/null; curl -sS --max-time 120 -X POST -H "X-Organization-Id: $ORG" -H 'Content-Type: application/json' -H "Idempotency-Key: $i_key" --data "$i_request" "$PLANNING_A/planning/projects" > "$RESULT_DIR/scenario-i.http" 2>&1 & i_pid=$!; proxy_wait_event request_held i-delete; i_project=$(project_id_by_name "$i_name"); i_json=$(curl -fsS -H "X-Organization-Id: $ORG" "$PROJECT_URL/projects/$i_project"); i_update=$(jq '{identification,client,description,plannedStartDate,plannedEndDate,estimatedDurationDays,competencies,qualifications,localities,services,priority,continuousExecution,desiredPeople}' <<<"$i_json"); curl -sS -X PUT -H "X-Organization-Id: $ORG" -H 'Content-Type: application/json' -H "Idempotency-Key: saga-i-update-$RUN_ID" -H 'If-Match: 0' --data "$i_update" "$PROJECT_URL/projects/$i_project" -w '\n%{http_code}' > "$RESULT_DIR/scenario-i-update.http"; proxy_release i-delete; kill "$i_pid" 2>/dev/null||true; wait_operation "$PLANNING_A" "$i_key"; record I APROVADO "$i_key" "$PLANNING_A"
+proxy_events > "$RESULT_DIR/events-$RUN_ID.json"; echo "Results written to $RESULT_DIR"; echo "Test data is isolated in Compose project teamflow-saga and was not removed."

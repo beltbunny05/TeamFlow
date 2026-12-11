@@ -260,6 +260,25 @@ class PlanningOperationRepositoryIntegrationTest {
     }
 
     @Test
+    void doesNotAutomaticallyReclaimCompensationWithStaleRevision() {
+        UUID operationId = UUID.randomUUID();
+        transaction.executeWithoutResult(status -> {
+            operations.createOrGet(ORGANIZATION_A, "development-system", "CREATE_UNIFIED_PROJECT",
+                    "saga-stale-compensation", "h".repeat(64), UUID.randomUUID(), operationId,
+                    mapper.createObjectNode().put("identification", "Projeto com revisão obsoleta"));
+            jdbc.update("""
+                    UPDATE planning_operations
+                       SET status='RECOVERY_REQUIRED', current_step='COMPENSATE_PROJECT',
+                           error_code='COMPENSATION_STALE_REVISION', project_id=?, project_revision=0
+                     WHERE organization_id=? AND id=?
+                    """, UUID.randomUUID(), ORGANIZATION_A, operationId);
+        });
+
+        assertThat(operations.claim(ORGANIZATION_A, operationId, "executor-recovery",
+                java.time.OffsetDateTime.now(), java.time.Duration.ofSeconds(30))).isEmpty();
+    }
+
+    @Test
     void exposesOperationStateWithOrganizationIsolation() throws Exception {
         String key = "allocation-operation-http";
         UUID operationId = UUID.randomUUID();

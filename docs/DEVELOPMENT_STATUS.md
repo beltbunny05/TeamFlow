@@ -624,3 +624,13 @@ Foi executado o runner isolado `tests/distributed/run-saga-acceptance.sh` com Pl
 Os cenários B, C, F, G e I foram registrados como `BLOQUEADO`, pois o ambiente não possui proxy/hook de falha determinístico para descartar respostas ou interromper o executor em janelas específicas, nem uma segunda instância real declarada no Compose isolado. Não foram substituídos por mocks. A tabela, os operation IDs e os comandos estão em `docs/TESTING.md` e `tests/distributed/results/`.
 
 Foi corrigido um defeito comprovado de recuperação: após uma compensação remota efetivamente concluída, uma resposta perdida podia deixar o Planning em `RECOVERY_REQUIRED` sem nova reivindicação do passo. Agora somente operações nesse estado e com `current_step=COMPENSATE_PROJECT` são recuperáveis pelo executor, usando a mesma chave idempotente. A suíte completa do Planning executou 48/48 e o teste PostgreSQL direcionado executou 10/10, ambos aprovados. A etapa continua parcialmente validada e não está liberada para a 37.3.2.
+
+### Fechamento da validação distribuída da 37.3.1
+
+Após a criação do proxy controlável e da segunda instância real do Planning Service no Compose isolado, os nove cenários A–I foram executados novamente em `tests/distributed/run-saga-acceptance.sh`, execução `1796947992`. Todos foram aprovados segundo seus critérios: A–H terminaram nos estados esperados e I terminou deliberadamente em `RECOVERY_REQUIRED` após rejeição segura da compensação obsoleta.
+
+O ambiente utilizou Planning A/B, Project, Team e PostgreSQL reais. Foram preservados operation IDs, eventos do proxy, respostas HTTP e evidências de banco em `tests/distributed/results/`. B, C e F comprovaram resposta perdida/replay ou reinicialização entre o efeito remoto e o progresso local; G comprovou recuperação por segunda instância com a mesma chave; I comprovou preservação da alteração posterior após `409 STALE_PROJECT_REVISION`.
+
+Defeitos encontrados foram corrigidos: parser de requisições chunked no proxy de teste e condição SQL com `IS DISTINCT FROM` para não confundir `NULL` com compensação obsoleta. Planning 49/49, Project 6/6, Team 5/5, Identity 1/1 e frontend 42/42/build aprovados. Permanecem não atomicidade distribuída, ausência de autenticação definitiva e avisos de encerramento Hikari/Surefire no runner.
+
+A 37.3.1 está apta para revisão técnica final. A Etapa 37.3.2 continua não iniciada.

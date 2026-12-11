@@ -201,3 +201,11 @@ Quando uma resposta de compensação é perdida depois de o Project Service conf
 O passo remoto usa `operationId:project` como chave idempotente; a compensação usa `operationId:compensation`. As chaves não mudam entre tentativas ou reinicializações. O Project Service persiste o efeito e sua operação idempotente localmente. Assim, o desenho reduz duplicação, mas não equivale a XA/2PC nem resolve alterações externas independentes.
 
 `POST /planning/projects` pode responder `202 Accepted` com `X-Operation-Id` quando a operação permanece pendente; `GET /planning/operations/{id}` e `GET /planning/operations/by-key?key=...` expõem o estado. A resposta `200` só é emitida quando os passos obrigatórios e o registro local de conclusão foram persistidos.
+
+### Validação distribuída real da 37.3.1
+
+O Compose de teste isolado inclui um proxy HTTP Python programável e duas instâncias do Planning Service. O proxy só existe em `tests/distributed/docker-compose.saga.yml`; ele encaminha ao Project Service real, registra eventos e pode reter ou descartar a resposta de uma regra selecionada. Isso permitiu observar resposta perdida, reinicialização abrupta, compensação interrompida e lease expirado sem adicionar mecanismos de falha ao produto.
+
+Os nove cenários A–I foram executados com PostgreSQL independente e serviços reais. A estratégia comprovou replay pela mesma chave, ausência de duplicação de projeto/participações, recuperação após reinicialização, retry após indisponibilidade, compensação idempotente e rejeição de compensação com revisão obsoleta. A última condição permanece explicitamente `RECOVERY_REQUIRED` e exige recuperação segura futura; não é convertida em sucesso.
+
+O proxy precisou interpretar corpos `chunked` enviados pelo cliente HTTP do Spring. O Planning Service também passou a distinguir `RemoteRevisionConflictException` de falha transitória, e o filtro SQL usa `IS DISTINCT FROM` para permitir recuperação de erros nulos sem reprocessar compensações obsoletas. Essas correções mantêm a proteção contra executor obsoleto e não oferecem atomicidade distribuída. A evidência detalhada está em `docs/TESTING.md` e nos resultados JSON/HTTP do runner.
