@@ -334,3 +334,9 @@ Na execução `1796947992`, os cenários A–I foram aprovados. A, B, C, D, E, F
 A correção de `RemoteRevisionConflictException` e da consulta SQL com `IS DISTINCT FROM` foi incorporada ao planejamento de manutenção. A infraestrutura de teste usa Python padrão e não cria dependência de produção. Os testes reais dos quatro serviços, frontend, builds Docker/Maven e configurações Compose foram executados; os números e comandos estão em `docs/TESTING.md`.
 
 O roadmap permanece em 37.3.1 concluída para revisão e 37.3.2 como próxima etapa ainda não autorizada. Não foram introduzidas XA/2PC, mensageria, autenticação ou novas operações de negócio.
+
+## Etapa 37.3.2 — conclusão técnica
+
+As operações coordenadas de atualização, movimentação, redimensionamento, exclusão lógica e restauração reutilizam V3/V6/V7 e não exigiram nova migration. Os critérios distribuídos J–R e a regressão A–I foram executados em ambiente isolado real. A próxima dependência é a revisão da Etapa 37.3.3; a Etapa 37.4 não foi iniciada.
+
+Consolidação: os trechos anteriores deste documento que listam a 37.3.2 como futura são históricos e foram superados pela autorização e execução desta etapa. Não há nova migration nesta etapa. Permanecem como dependências para etapas posteriores a atomicidade distribuída, a reconciliação automática de alterações externas e a autenticação definitiva.

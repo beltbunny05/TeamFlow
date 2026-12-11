@@ -63,7 +63,7 @@ public class PlanningOperationRepository {
                 UPDATE planning_operations SET status='PROCESSING', lease_owner=?, lease_until=?, attempt_count=attempt_count+1,
                     updated_at=?
                 WHERE id = (SELECT id FROM planning_operations
-                    WHERE operation_type='CREATE_UNIFIED_PROJECT'
+                    WHERE operation_type IN ('CREATE_UNIFIED_PROJECT','UPDATE_UNIFIED_PROJECT','DELETE_UNIFIED_PROJECT','RESTORE_UNIFIED_PROJECT')
                       AND ((status IN ('RECEIVED','WAITING_RETRY','RETRYABLE_FAILURE') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
                            OR (status='RECOVERY_REQUIRED' AND current_step='COMPENSATE_PROJECT' AND error_code IS DISTINCT FROM 'COMPENSATION_STALE_REVISION')
                            OR (status IN ('PROCESSING','COMPENSATING') AND lease_until < ?))
@@ -75,7 +75,7 @@ public class PlanningOperationRepository {
     public Optional<PlanningOperationResponse> claim(UUID organizationId, UUID operationId, String owner, OffsetDateTime now, Duration lease) {
         return jdbc.query("""
                 UPDATE planning_operations SET status='PROCESSING', lease_owner=?, lease_until=?, attempt_count=attempt_count+1, updated_at=?
-                WHERE organization_id=? AND id=? AND operation_type='CREATE_UNIFIED_PROJECT'
+                WHERE organization_id=? AND id=? AND operation_type IN ('CREATE_UNIFIED_PROJECT','UPDATE_UNIFIED_PROJECT','DELETE_UNIFIED_PROJECT','RESTORE_UNIFIED_PROJECT')
                   AND ((status IN ('RECEIVED','WAITING_RETRY','RETRYABLE_FAILURE') AND (next_attempt_at IS NULL OR next_attempt_at <= ?))
                        OR (status='RECOVERY_REQUIRED' AND current_step='COMPENSATE_PROJECT' AND error_code IS DISTINCT FROM 'COMPENSATION_STALE_REVISION')
                        OR (status IN ('PROCESSING','COMPENSATING') AND lease_until < ?))

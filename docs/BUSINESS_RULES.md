@@ -507,3 +507,7 @@ Uma consulta remota incompleta não pode fundamentar uma conclusão de disponibi
 ### Criação unificada — Etapa 37.3
 
 A criação unificada preserva o projeto como entidade cadastral do Project Service e as participações como entidades do Planning Service. Projetos sem recursos são estruturalmente válidos e permanecem como pendência operacional. Conflitos não acionam compensação. Falhas técnicas na persistência das participações podem acionar exclusão lógica compensatória do projeto, condicionada à identidade da operação e à revisão remota; se a compensação falhar, a operação permanece recuperável e não é apresentada como concluída.
+
+### Aplicação técnica — Etapa 37.3.2
+
+Conflitos operacionais não provocam compensação; referências inválidas, isolamento organizacional, intervalos inválidos e revisões obsoletas continuam rejeitados. Movimentações usam dias de calendário. `INHERITED` acompanha o projeto e `CUSTOM` não é alterado por redimensionamento. Mudanças de localidade não calculam duração de transporte. Este registro diferencia implementação e evidência experimental das decisões de negócio R01–R22.

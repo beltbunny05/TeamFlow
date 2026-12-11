@@ -634,3 +634,13 @@ O ambiente utilizou Planning A/B, Project, Team e PostgreSQL reais. Foram preser
 Defeitos encontrados foram corrigidos: parser de requisições chunked no proxy de teste e condição SQL com `IS DISTINCT FROM` para não confundir `NULL` com compensação obsoleta. Planning 49/49, Project 6/6, Team 5/5, Identity 1/1 e frontend 42/42/build aprovados. Permanecem não atomicidade distribuída, ausência de autenticação definitiva e avisos de encerramento Hikari/Surefire no runner.
 
 A 37.3.1 está apta para revisão técnica final. A Etapa 37.3.2 continua não iniciada.
+
+## Etapa 37.3.2 — operações coordenadas de projetos
+
+Implementados `PUT /planning/projects/{id}`, `DELETE /planning/projects/{id}` e `POST /planning/projects/{id}/restore`, reutilizando executor, leases, idempotência, retry e recuperação da Saga. `MOVE` desloca projeto e participações em dias de calendário; `RESIZE` atualiza somente `INHERITED`, preservando `CUSTOM`. Exclusão e restauração são lógicas.
+
+J–R foram executados com serviços reais em `1796953218` e todos aprovados; A–I foram reexecutados em `1796953236` e todos aprovados. Evidências estão em `tests/distributed/results/`. Limitações: sem atomicidade XA/2PC, autenticação definitiva ou reconciliação automática de alterações externas independentes.
+
+Nota de consolidação: os parágrafos anteriores que registram a 37.3.2 como “não iniciada” descrevem estados históricos anteriores à autorização desta etapa. O estado vigente é o desta seção. A exclusão lógica preserva as participações e os diagnósticos para restauração/histórico; a leitura operacional exclui o projeto marcado como excluído. A mudança de localidade preserva transportes existentes e não cria duração inferida nem reconciliação distribuída automática.
+
+Validação final da etapa: J–R `APROVADO` na execução `1796953218` e regressão A–I `APROVADO` na execução `1796953236`. O build Docker dos quatro serviços, `docker compose ... config --quiet` e `git diff --check` passaram. A suíte frontend existente permaneceu em 42/42 e o build Vite passou. As suítes Maven completas em containers foram tentadas com e sem socket Docker; os testes unitários passaram, mas as classes Testcontainers ficaram bloqueadas pelo alcance das portas efêmeras publicadas pelo Docker Desktop (`172.17.0.1:<porta> refused`).

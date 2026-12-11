@@ -76,6 +76,19 @@ public class PlanningRepository {
         return jdbc.query(sql.toString(), this::allocationRow, p.toArray());
     }
 
+    public List<AllocationResponse> projectAllocations(UUID org, UUID project) {
+        return allocations(org, project, null, null, null, null);
+    }
+
+    public AllocationResponse updatePeriod(UUID org, UUID id, LocalDate start, LocalDate end, String periodMode, long expectedRevision) {
+        if (jdbc.update("UPDATE allocations SET start_date=?, end_date=?, period_mode=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?",
+                start, end, periodMode, now(), org, id, expectedRevision) == 0) {
+            throw new OptimisticLockingFailureException("Allocation revision is stale or allocation was cancelled");
+        }
+        bumpRevision(org);
+        return allocation(org, id).orElseThrow();
+    }
+
     public Optional<AllocationResponse> allocation(UUID org, UUID id) {
         return jdbc.query("SELECT * FROM allocations WHERE organization_id=? AND id=?", this::allocationRow, org, id).stream().findFirst();
     }

@@ -149,3 +149,9 @@ Idempotency-Key: create-2026-001
 ```
 
 Nesse caso o serviço retorna `202 Accepted`, `X-Operation-Id` e um `PlanningOperationResponse` com `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `RECOVERY_REQUIRED` ou estado terminal. O mesmo estado pode ser consultado por `GET /planning/operations/{id}` ou `GET /planning/operations/by-key?key=create-2026-001`, sempre com `X-Organization-Id`. O frontend não coordena retries e não deve considerar `202` como projeto concluído.
+
+## Operações coordenadas de projetos — Etapa 37.3.2
+
+`PUT /planning/projects/{projectId}` exige `X-Organization-Id`, `Idempotency-Key`, `If-Match` e corpo com `mode` (`UPDATE`, `MOVE` ou `RESIZE`) e `expectedProjectRevision`. `MOVE` exige nova data inicial; `RESIZE` exige novo período. `DELETE /planning/projects/{projectId}` e `POST /planning/projects/{projectId}/restore` exigem contexto, idempotência e revisão.
+
+`200` só é retornado após passos obrigatórios concluídos; operações pendentes retornam `202` e `X-Operation-Id`. Estados: `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `COMPLETED`, `COMPENSATED`, `FAILED` e `RECOVERY_REQUIRED`. Datas são inclusivas; `INHERITED` acompanha `MOVE` e é ajustado em `RESIZE`, enquanto `CUSTOM` permanece. Mudanças de localidade não estimam transporte.

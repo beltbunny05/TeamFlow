@@ -209,3 +209,9 @@ O Compose de teste isolado inclui um proxy HTTP Python programável e duas inst�
 Os nove cenários A–I foram executados com PostgreSQL independente e serviços reais. A estratégia comprovou replay pela mesma chave, ausência de duplicação de projeto/participações, recuperação após reinicialização, retry após indisponibilidade, compensação idempotente e rejeição de compensação com revisão obsoleta. A última condição permanece explicitamente `RECOVERY_REQUIRED` e exige recuperação segura futura; não é convertida em sucesso.
 
 O proxy precisou interpretar corpos `chunked` enviados pelo cliente HTTP do Spring. O Planning Service também passou a distinguir `RemoteRevisionConflictException` de falha transitória, e o filtro SQL usa `IS DISTINCT FROM` para permitir recuperação de erros nulos sem reprocessar compensações obsoletas. Essas correções mantêm a proteção contra executor obsoleto e não oferecem atomicidade distribuída. A evidência detalhada está em `docs/TESTING.md` e nos resultados JSON/HTTP do runner.
+
+## Operações coordenadas de projetos — Etapa 37.3.2
+
+O Planning Service continua orquestrando por REST. Project Service mantém cadastro, período, localidade, revisão e exclusão lógica; Planning mantém participações, snapshots, transportes, diagnósticos e passos da Saga. Não foram introduzidos XA/2PC, mensageria ou novo serviço.
+
+As operações usam `planning_operations` e passos `COORDINATED_BEFORE`, `COORDINATED_REMOTE`, `COORDINATED_LOCAL` e `COORDINATED_COMPENSATE`. `MOVE` aplica o deslocamento em dias a todas as participações; `RESIZE` modifica apenas `INHERITED`. A compensação usa revisão esperada e, diante de alteração posterior legítima, termina em `RECOVERY_REQUIRED` sem sobrescrever dados.

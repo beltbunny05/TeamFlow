@@ -477,3 +477,15 @@ Além do parser chunked do proxy, foi corrigida a classificação de `409 STALE_
 Resultados finais: Planning 49/49, Project 6/6, Team 5/5, Identity 1/1, frontend 42/42 e build Vite aprovado. Compose operacional/isolado e `git diff --check` foram validados; o build Docker de Planning e do proxy passou. Os avisos Hikari/Surefire ocorreram no encerramento do runner Testcontainers, sem falha funcional. O `Terminated: 15` do cenário I é a interrupção deliberada do curl de teste.
 
 Limitações restantes: não há atomicidade distribuída XA/2PC, autenticação definitiva ou proteção contra alterações externas fora da Saga. A Etapa 37.3.2 não foi iniciada.
+
+Correção histórica: a frase imediatamente anterior pertence ao registro da validação da 37.3.1. Após a execução da 37.3.2, o estado vigente é o descrito na seção seguinte: operações J–R e regressão A–I aprovadas. A frase não significa que a 37.3.2 permaneça pendente.
+
+## Aceitação distribuída da Etapa 37.3.2
+
+Comando reproduzível: `python3 tests/distributed/run-coordinated-acceptance.py`. O runner usa Python padrão, Compose `teamflow-saga`, proxy exclusivo de teste, Project/Team reais, Planning A/B e PostgreSQL isolado.
+
+Execução J–R `1796953218`: J movimentação, K redimensionamento, L localidade, M exclusão lógica, N restauração, O resposta perdida, P reinicialização, Q concorrência e R compensação obsoleta — todos APROVADOS. Regressão A–I `1796953236`: todos APROVADOS. Evidências estão em `tests/distributed/results/`.
+
+Frontend: 42/42 testes e build Vite aprovados. Builds Docker dos quatro serviços aprovados. `docker compose ... config --quiet` e `git diff --check` aprovados. Testes Maven em containers não puderam iniciar Testcontainers porque o socket Docker não é montado: Identity 1/1 unitário aprovado; Team 2/3 aprovados e 1 erro de ambiente; Project 2/3 aprovados e 1 erro de ambiente; Planning 34/36 aprovados e 2 erros de ambiente. A aceitação distribuída via Compose real foi executada separadamente.
+
+Nota da execução complementar: com o socket Docker montado e `TESTCONTAINERS_RYUK_DISABLED=true`, o Testcontainers criou os PostgreSQL, mas os testes não alcançaram as portas efêmeras publicadas no host Docker Desktop (`172.17.0.1:<porta> refused`). O Planning executou 49 testes, com 34 verificações não-Testcontainers aprovadas e 15 erros ambientais; Team e Project também tiveram erros exclusivamente nas classes de integração PostgreSQL. Isso permanece uma limitação de ambiente, não uma aprovação da suíte Testcontainers.

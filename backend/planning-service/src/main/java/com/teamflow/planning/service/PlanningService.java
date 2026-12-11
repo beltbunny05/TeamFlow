@@ -114,6 +114,43 @@ public class PlanningService {
         return operations.find(org, operation.id()).orElseThrow();
     }
 
+    public PlanningOperationResponse startCoordinatedUpdate(UUID org, UUID projectId, long expectedRevision,
+                                                            CoordinatedProjectRequest request, String idempotencyKey,
+                                                            UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        if (projectId == null || expectedRevision < 0) throw new IllegalArgumentException("Project and revision are required");
+        String mode = request.mode().trim().toUpperCase();
+        if (!Set.of("UPDATE", "MOVE", "RESIZE").contains(mode)) throw new IllegalArgumentException("mode must be UPDATE, MOVE or RESIZE");
+        ObjectNode payload = mapper.valueToTree(request);
+        payload.put("projectId", projectId.toString());
+        payload.put("expectedProjectRevision", expectedRevision);
+        return startCoordinated(org, "UPDATE_UNIFIED_PROJECT", idempotencyKey, correlationId, payload);
+    }
+
+    public PlanningOperationResponse startCoordinatedDelete(UUID org, UUID projectId, long expectedRevision,
+                                                            String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        ObjectNode payload = mapper.createObjectNode().put("projectId", projectId.toString()).put("expectedProjectRevision", expectedRevision);
+        return startCoordinated(org, "DELETE_UNIFIED_PROJECT", idempotencyKey, correlationId, payload);
+    }
+
+    public PlanningOperationResponse startCoordinatedRestore(UUID org, UUID projectId, long expectedRevision,
+                                                             String idempotencyKey, UUID correlationId) {
+        requireIdempotencyKey(idempotencyKey);
+        ObjectNode payload = mapper.createObjectNode().put("projectId", projectId.toString()).put("expectedProjectRevision", expectedRevision);
+        return startCoordinated(org, "RESTORE_UNIFIED_PROJECT", idempotencyKey, correlationId, payload);
+    }
+
+    private PlanningOperationResponse startCoordinated(UUID org, String type, String key, UUID correlationId, ObjectNode payload) {
+        UUID correlation = correlationId == null ? UUID.randomUUID() : correlationId;
+        UUID operationId = UUID.randomUUID();
+        String fingerprint = fingerprint(mapper.createObjectNode().put("operationType", type).set("payload", payload));
+        PlanningOperationResponse operation = transactionTemplate.execute(tx -> operations.createOrGet(org, operationActor, type, key.trim(), fingerprint, correlation, operationId, payload));
+        if (Set.of("COMPLETED", "COMPENSATED").contains(operation.status())) return operation;
+        runUnified(org, operation.id());
+        return operations.find(org, operation.id()).orElseThrow();
+    }
+
     @Scheduled(fixedDelayString = "${teamflow.saga.poll-ms:1000}")
     public void recoverUnifiedSagas() {
         if (operations == null || transactionTemplate == null || sagaSteps == null) return;
@@ -135,7 +172,19 @@ public class PlanningService {
                 // A lost response may leave the remote logical delete committed while
                 // Planning Service only knows that its result is uncertain. Replay the
                 // same idempotent compensation before attempting any other saga step.
-                compensateOrRecover(operation, owner, new IllegalStateException("Replaying persisted compensation"));
+                if (operation.operationType().startsWith("UPDATE_UNIFIED_PROJECT")
+                        || operation.operationType().startsWith("DELETE_UNIFIED_PROJECT")
+                        || operation.operationType().startsWith("RESTORE_UNIFIED_PROJECT")) {
+                    coordinatedCompensateOrRecover(operation, owner, new IllegalStateException("Replaying persisted coordinated compensation"));
+                } else {
+                    compensateOrRecover(operation, owner, new IllegalStateException("Replaying persisted compensation"));
+                }
+                return;
+            }
+            if (operation.operationType().startsWith("UPDATE_UNIFIED_PROJECT")
+                    || operation.operationType().startsWith("DELETE_UNIFIED_PROJECT")
+                    || operation.operationType().startsWith("RESTORE_UNIFIED_PROJECT")) {
+                runCoordinatedProject(operation, owner);
                 return;
             }
             UnifiedProjectRequest request = mapper.convertValue(operationRequest(org, id), UnifiedProjectRequest.class);
@@ -178,6 +227,188 @@ public class PlanningService {
         }
     }
 
+    private void runCoordinatedProject(PlanningOperationResponse operation, String owner) {
+        UUID org = operation.organizationId(); UUID id = operation.id();
+        try {
+            ObjectNode payload = (ObjectNode) operationRequest(org, id);
+            payload.put("_operationId", id.toString());
+            UUID projectId = UUID.fromString(payload.path("projectId").asText());
+            long expected = payload.path("expectedProjectRevision").asLong(-1);
+            if (expected < 0) throw new IllegalArgumentException("expectedProjectRevision is required");
+            String type = operation.operationType();
+
+            sagaSteps.ensure(org, id, "COORDINATED_REMOTE", "REMOTE_PROJECT_CHANGE");
+            RemoteProject changed;
+            Optional<PlanningOperationStepRepository.Step> remoteStep = sagaSteps.find(org, id, "COORDINATED_REMOTE");
+            if (remoteStep.isPresent() && "COMPLETED".equals(remoteStep.get().status())) {
+                changed = mapper.convertValue(remoteStep.get().result(), RemoteProject.class);
+            } else {
+                sagaSteps.ensure(org, id, "COORDINATED_BEFORE", "REMOTE_PROJECT_SNAPSHOT");
+                RemoteProject before = null;
+                if (!type.startsWith("RESTORE")) {
+                    before = requireProjects().get(org, projectId);
+                    if (sagaSteps.find(org, id, "COORDINATED_BEFORE").filter(step -> "COMPLETED".equals(step.status())).isEmpty()) {
+                        sagaSteps.processing(org, id, "COORDINATED_BEFORE", owner, OffsetDateTime.now().plus(sagaLease()));
+                        sagaSteps.complete(org, id, "COORDINATED_BEFORE", mapper.valueToTree(before));
+                    }
+                }
+                sagaSteps.resetExpired(org, id, "COORDINATED_REMOTE");
+                if (!sagaSteps.processing(org, id, "COORDINATED_REMOTE", owner, OffsetDateTime.now().plus(sagaLease()))) throw new OperationInProgressException("Coordinated remote step is already owned");
+                if (type.startsWith("DELETE")) {
+                    changed = requireProjects().delete(org, projectId, id + ":project", operation.correlationId(), expected);
+                } else if (type.startsWith("RESTORE")) {
+                    changed = requireProjects().restore(org, projectId, id + ":project", operation.correlationId(), expected);
+                } else {
+                    changed = requireProjects().update(org, projectId, projectUpdateBody(before, payload), expected, id + ":project", operation.correlationId());
+                }
+                sagaSteps.complete(org, id, "COORDINATED_REMOTE", mapper.valueToTree(changed));
+                operations.recordProject(org, id, owner, changed.id(), changed.revision());
+            }
+
+            sagaSteps.ensure(org, id, "COORDINATED_LOCAL", "LOCAL_PARTICIPATIONS");
+            List<AllocationResponse> allocations;
+            Optional<PlanningOperationStepRepository.Step> localStep = sagaSteps.find(org, id, "COORDINATED_LOCAL");
+            if (localStep.isPresent() && "COMPLETED".equals(localStep.get().status())) {
+                allocations = mapper.convertValue(localStep.get().result(), mapper.getTypeFactory().constructCollectionType(List.class, AllocationResponse.class));
+            } else {
+                sagaSteps.resetExpired(org, id, "COORDINATED_LOCAL");
+                if (!sagaSteps.processing(org, id, "COORDINATED_LOCAL", owner, OffsetDateTime.now().plus(sagaLease()))) throw new OperationInProgressException("Coordinated local step is already owned");
+                allocations = transactionTemplate.execute(tx -> applyCoordinatedLocal(org, projectId, payload, type));
+                sagaSteps.complete(org, id, "COORDINATED_LOCAL", mapper.valueToTree(allocations));
+            }
+            List<AllocationResponse> evaluated = allocations.stream().filter(a -> !"CANCELLED".equals(a.status())).map(a -> refreshDiagnostics(org, a).allocation()).toList();
+            String persistence = type.startsWith("DELETE") ? "SAVED" : evaluated.stream().anyMatch(a -> !diagnostics.active(org, a.id()).isEmpty()) ? "SAVED_WITH_CONFLICTS" : evaluated.isEmpty() ? "SAVED_WITH_PENDING" : "SAVED";
+            CoordinatedProjectResponse result = new CoordinatedProjectResponse(changed, evaluated, persistence, "COMPLETE");
+            if (!operations.completeOwned(org, id, owner, 200, mapper.valueToTree(result), "COMPLETED")) throw new IllegalStateException("Saga ownership was lost before completion");
+        } catch (RemoteDependencyException dependency) {
+            retrySaga(org, id, owner, dependency);
+        } catch (OperationInProgressException ignored) {
+            // The executor that owns the step will finish it; another poll can retry later.
+        } catch (RuntimeException failure) {
+            coordinatedCompensateOrRecover(operation, owner, failure);
+        }
+    }
+
+    private void coordinatedCompensateOrRecover(PlanningOperationResponse initial, String owner, RuntimeException failure) {
+        UUID org = initial.organizationId(); UUID id = initial.id();
+        PlanningOperationResponse current = operations.find(org, id).orElse(initial);
+        Optional<PlanningOperationStepRepository.Step> remoteStep = sagaSteps.find(org, id, "COORDINATED_REMOTE");
+        Optional<PlanningOperationStepRepository.Step> beforeStep = sagaSteps.find(org, id, "COORDINATED_BEFORE");
+        if (remoteStep.isEmpty() || !"COMPLETED".equals(remoteStep.get().status())
+                || beforeStep.isEmpty() || beforeStep.get().result() == null) {
+            operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COORDINATED_OPERATION_INCOMPLETE", failure.getMessage());
+            return;
+        }
+        if (!operations.setCompensating(org, id, owner)) return;
+        sagaSteps.ensure(org, id, "COORDINATED_COMPENSATE", "REMOTE_PROJECT_COMPENSATION");
+        Optional<PlanningOperationStepRepository.Step> compensation = sagaSteps.find(org, id, "COORDINATED_COMPENSATE");
+        if (compensation.isPresent() && "COMPLETED".equals(compensation.get().status())) {
+            operations.failOwned(org, id, owner, "COMPENSATED", "COORDINATED_COMPENSATED", failure.getMessage());
+            return;
+        }
+        try {
+            sagaSteps.resetExpired(org, id, "COORDINATED_COMPENSATE");
+            if (!sagaSteps.processing(org, id, "COORDINATED_COMPENSATE", owner, OffsetDateTime.now().plus(sagaLease()))) {
+                throw new OperationInProgressException("Coordinated compensation is already owned");
+            }
+            RemoteProject changed = mapper.convertValue(remoteStep.get().result(), RemoteProject.class);
+            RemoteProject before = mapper.convertValue(beforeStep.get().result(), RemoteProject.class);
+            requireProjects().update(org, changed.id(), projectBodyFromRemote(before), changed.revision(), id + ":compensation", current.correlationId());
+            sagaSteps.complete(org, id, "COORDINATED_COMPENSATE", mapper.valueToTree(before));
+            operations.failOwned(org, id, owner, "COMPENSATED", "COORDINATED_COMPENSATED", failure.getMessage());
+        } catch (RemoteRevisionConflictException exception) {
+            operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COORDINATED_COMPENSATION_STALE_REVISION", exception.getMessage());
+        } catch (RemoteDependencyException exception) {
+            operations.failOwned(org, id, owner, "RECOVERY_REQUIRED", "COORDINATED_COMPENSATION_UNCONFIRMED", exception.getMessage());
+        } catch (OperationInProgressException ignored) {
+            // The current owner remains responsible for the compensation step.
+        }
+    }
+
+    private Map<String, Object> projectUpdateBody(RemoteProject current, ObjectNode payload) {
+        String mode = payload.path("mode").asText("UPDATE").toUpperCase();
+        LocalDate start = payload.hasNonNull("plannedStartDate") ? LocalDate.parse(payload.get("plannedStartDate").asText()) : current.plannedStartDate();
+        LocalDate end = payload.hasNonNull("plannedEndDate") ? LocalDate.parse(payload.get("plannedEndDate").asText()) : current.plannedEndDate();
+        if ("MOVE".equals(mode)) {
+            if (!payload.hasNonNull("plannedStartDate")) throw new IllegalArgumentException("MOVE requires plannedStartDate");
+            long shift = java.time.temporal.ChronoUnit.DAYS.between(current.plannedStartDate(), start);
+            end = current.plannedEndDate().plusDays(shift);
+        }
+        if (end.isBefore(start)) throw new IllegalArgumentException("Project period is invalid");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("identification", text(payload, "identification", current.identification()));
+        body.put("client", text(payload, "client", current.client()));
+        body.put("description", text(payload, "description", current.description()));
+        body.put("plannedStartDate", start); body.put("plannedEndDate", end);
+        body.put("estimatedDurationDays", payload.has("estimatedDurationDays") ? payload.get("estimatedDurationDays").isNull() ? null : payload.get("estimatedDurationDays").asInt() : current.estimatedDurationDays());
+        body.put("localities", payload.hasNonNull("localities") ? payload.get("localities") : current.localities());
+        body.put("competencies", current.competencies()); body.put("qualifications", current.qualifications()); body.put("services", current.services());
+        body.put("priority", text(payload, "priority", current.priority()));
+        body.put("continuousExecution", payload.has("continuousExecution") ? payload.get("continuousExecution").asBoolean() : current.continuousExecution());
+        body.put("desiredPeople", payload.has("desiredPeople") ? payload.get("desiredPeople").isNull() ? null : payload.get("desiredPeople").asInt() : current.desiredPeople());
+        return body;
+    }
+
+    private Map<String, Object> projectBodyFromRemote(RemoteProject project) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("identification", project.identification());
+        body.put("client", project.client());
+        body.put("description", project.description());
+        body.put("plannedStartDate", project.plannedStartDate());
+        body.put("plannedEndDate", project.plannedEndDate());
+        body.put("estimatedDurationDays", project.estimatedDurationDays());
+        body.put("localities", project.localities());
+        body.put("competencies", project.competencies());
+        body.put("qualifications", project.qualifications());
+        body.put("services", project.services());
+        body.put("priority", project.priority());
+        body.put("continuousExecution", project.continuousExecution());
+        body.put("desiredPeople", project.desiredPeople());
+        return body;
+    }
+
+    private String text(ObjectNode payload, String field, String fallback) { return payload.has(field) && !payload.get(field).isNull() ? payload.get(field).asText() : fallback; }
+
+    private List<AllocationResponse> applyCoordinatedLocal(UUID org, UUID projectId, ObjectNode payload, String operationType) {
+        List<AllocationResponse> current = repo.projectAllocations(org, projectId).stream().filter(a -> !"CANCELLED".equals(a.status())).toList();
+        if (operationType.startsWith("DELETE") || operationType.startsWith("RESTORE")) return current;
+        String mode = payload.path("mode").asText("UPDATE").toUpperCase();
+        RemoteProject before = sagaBeforeProject(org, payload);
+        if ("MOVE".equals(mode)) {
+            LocalDate requestedStart = LocalDate.parse(payload.path("plannedStartDate").asText());
+            long shift = java.time.temporal.ChronoUnit.DAYS.between(before.plannedStartDate(), requestedStart);
+            for (AllocationResponse allocation : current) repo.updatePeriod(org, allocation.id(), allocation.startDate().plusDays(shift), allocation.endDate().plusDays(shift), allocation.periodMode(), allocation.revision());
+        } else if ("RESIZE".equals(mode)) {
+            if (!payload.hasNonNull("plannedStartDate") || !payload.hasNonNull("plannedEndDate")) throw new IllegalArgumentException("RESIZE requires a project period");
+            LocalDate start = LocalDate.parse(payload.get("plannedStartDate").asText()); LocalDate end = LocalDate.parse(payload.get("plannedEndDate").asText());
+            for (AllocationResponse allocation : current) if ("INHERITED".equals(allocation.periodMode())) repo.updatePeriod(org, allocation.id(), start, end, allocation.periodMode(), allocation.revision());
+        }
+        if (payload.has("participations") && !payload.get("participations").isNull()) syncParticipations(org, projectId, current, payload.get("participations"));
+        return repo.projectAllocations(org, projectId).stream().filter(a -> !"CANCELLED".equals(a.status())).toList();
+    }
+
+    private RemoteProject sagaBeforeProject(UUID org, ObjectNode payload) {
+        UUID operationId = UUID.fromString(payload.path("_operationId").asText());
+        return sagaSteps.find(org, operationId, "COORDINATED_BEFORE")
+                .map(step -> mapper.convertValue(step.result(), RemoteProject.class))
+                .orElseThrow(() -> new IllegalStateException("Coordinated project snapshot is unavailable"));
+    }
+
+    private void syncParticipations(UUID org, UUID projectId, List<AllocationResponse> current, JsonNode desired) {
+        Set<String> retained = new HashSet<>();
+        for (JsonNode item : desired) {
+            String type = normalizeType(item.path("resourceType").asText()); UUID resource = UUID.fromString(item.path("resourceId").asText());
+            validateResourceReference(org, type, resource); validateDates(LocalDate.parse(item.path("startDate").asText()), LocalDate.parse(item.path("endDate").asText()));
+            String key = type + ":" + resource; retained.add(key);
+            AllocationResponse existing = current.stream().filter(a -> key.equals(a.resourceType() + ":" + a.resourceId())).findFirst().orElse(null);
+            String mode = item.path("periodMode").asText("CUSTOM").toUpperCase();
+            AllocationRequest allocation = new AllocationRequest(projectId, type, resource, LocalDate.parse(item.path("startDate").asText()), LocalDate.parse(item.path("endDate").asText()), false);
+            if (existing == null) repo.saveAllocation(org, allocation, snapshotMembers(org, allocation), mode);
+            else repo.updateDirectAllocation(org, existing.id(), new DirectAllocationUpdateRequest(projectId, type, resource, allocation.startDate(), allocation.endDate(), mode, existing.revision()), snapshotMembers(org, allocation));
+        }
+        for (AllocationResponse allocation : current) if (!retained.contains(allocation.resourceType() + ":" + allocation.resourceId())) repo.cancelDirectAllocation(org, allocation.id(), allocation.revision());
+    }
+
     private RemoteProject remoteProjectStep(UUID org, PlanningOperationResponse operation, UnifiedProjectRequest request, UUID correlation, String owner) {
         String key = operation.id() + ":project"; sagaSteps.ensure(org, operation.id(), "CREATE_PROJECT", "REMOTE_CREATE_PROJECT");
         Optional<PlanningOperationStepRepository.Step> prior = sagaSteps.find(org, operation.id(), "CREATE_PROJECT");
@@ -211,7 +442,11 @@ public class PlanningService {
             return;
         }
         OffsetDateTime next = OffsetDateTime.now().plus(sagaRetryPolicy.delay(attempt, new Random(id.getLeastSignificantBits() ^ attempt)));
-        sagaSteps.retry(org, id, "CREATE_PROJECT", next, "REMOTE_DEPENDENCY_UNAVAILABLE", failure.getMessage());
+        String step = current.operationType().startsWith("UPDATE_UNIFIED_PROJECT")
+                || current.operationType().startsWith("DELETE_UNIFIED_PROJECT")
+                || current.operationType().startsWith("RESTORE_UNIFIED_PROJECT")
+                ? "COORDINATED_REMOTE" : "CREATE_PROJECT";
+        sagaSteps.retry(org, id, step, next, "REMOTE_DEPENDENCY_UNAVAILABLE", failure.getMessage());
         operations.retryOwned(org, id, owner, next, "REMOTE_DEPENDENCY_UNAVAILABLE", failure.getMessage());
     }
 

@@ -52,6 +52,34 @@ public class ProjectClient {
         catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
     }
 
+    public RemoteProject update(UUID organizationId, UUID projectId, Map<String, Object> request,
+                                long revision, String idempotencyKey, UUID correlationId) {
+        try {
+            return client.put().uri("/projects/{id}", projectId)
+                    .header("X-Organization-Id", organizationId.toString())
+                    .header("Idempotency-Key", idempotencyKey)
+                    .header("X-Correlation-Id", correlationId.toString())
+                    .header("If-Match", Long.toString(revision)).body(request).retrieve().body(RemoteProject.class);
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 409) throw new RemoteRevisionConflictException("Project revision is stale", exception);
+            throw dependency("Project Service returned " + exception.getStatusCode(), exception);
+        } catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
+    }
+
+    public RemoteProject restore(UUID organizationId, UUID projectId, String idempotencyKey,
+                                 UUID correlationId, long revision) {
+        try {
+            return client.post().uri("/projects/{id}/restore", projectId)
+                    .header("X-Organization-Id", organizationId.toString())
+                    .header("Idempotency-Key", idempotencyKey)
+                    .header("X-Correlation-Id", correlationId.toString())
+                    .header("If-Match", Long.toString(revision)).retrieve().body(RemoteProject.class);
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().value() == 409) throw new RemoteRevisionConflictException("Project restoration revision is stale", exception);
+            throw dependency("Project Service returned " + exception.getStatusCode(), exception);
+        } catch (RestClientException exception) { throw dependency("Project Service is unavailable", exception); }
+    }
+
     public RemoteProject delete(UUID organizationId, UUID projectId, String idempotencyKey, UUID correlationId, long revision) {
         try {
             return client.delete().uri("/projects/{id}", projectId).header("X-Organization-Id", organizationId.toString())
