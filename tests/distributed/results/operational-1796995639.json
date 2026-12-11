@@ -1,0 +1,38 @@
+{
+  "run": "1796995639",
+  "organization": "66666666-6666-4666-8666-666666666666",
+  "result": "APROVADO",
+  "synthetic": true,
+  "counts": {
+    "employees": 40,
+    "teams": 8,
+    "projects": 12,
+    "allocations": 8,
+    "cities": 4
+  },
+  "transport": {
+    "pendingCreated": "680a5cc8-bb68-489b-b8ae-6d2b1f489a80",
+    "confirmedCreated": "4bfea56d-dfc5-4cfe-94b7-02182cd46d4c",
+    "pendingUpdated": 1
+  },
+  "operations": {
+    "move": 200,
+    "resize": 200,
+    "locality": 200,
+    "participationReplacement": 200,
+    "participationRemoval": 200,
+    "delete": 200,
+    "restore": 200
+  },
+  "timeline": {
+    "status": 200,
+    "projects": 72,
+    "otherOrganizationProjects": 0
+  },
+  "invariants": {
+    "snapshotsPreserved": true,
+    "noDuplicateAllocations": true,
+    "logicalDelete": true,
+    "organizationIsolation": true
+  }
+}

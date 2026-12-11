@@ -511,3 +511,7 @@ A criação unificada preserva o projeto como entidade cadastral do Project Serv
 ### Aplicação técnica — Etapa 37.3.2
 
 Conflitos operacionais não provocam compensação; referências inválidas, isolamento organizacional, intervalos inválidos e revisões obsoletas continuam rejeitados. Movimentações usam dias de calendário. `INHERITED` acompanha o projeto e `CUSTOM` não é alterado por redimensionamento. Mudanças de localidade não calculam duração de transporte. Este registro diferencia implementação e evidência experimental das decisões de negócio R01–R22.
+
+### Aceitação backend — Etapa 37.3.3
+
+As regras de períodos inclusivos, `INHERITED`/`CUSTOM`, persistência de conflitos, isolamento organizacional, exclusão lógica, restauração, snapshots e transportes manuais foram exercitadas com PostgreSQL e serviços reais. A aceitação não altera as regras históricas de propostas ou `fixed`; esses elementos permanecem compatíveis até a etapa de transição autorizada.

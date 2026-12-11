@@ -19,7 +19,17 @@ operation_by_key() { request GET "$1/planning/operations/by-key?key=$2" | sed '$
 operation_status() { operation_by_key "$1" "$2" | jq -r '.status'; }
 wait_operation() { local url="$1" key="$2" state; for _ in $(seq 1 120); do state=$(operation_status "$url" "$key" 2>/dev/null || true); case "$state" in COMPLETED|COMPENSATED|FAILED|RECOVERY_REQUIRED) return 0;; esac; sleep 1; done; return 1; }
 record() { local label="$1" result="$2" key="$3" url="$4" reason="${5:-}" owner="${6:-}"; local operation; operation=$(operation_by_key "$url" "$key" 2>/dev/null || echo '{}'); jq -n --arg label "$label" --arg result "$result" --arg key "$key" --argjson operation "$operation" --arg reason "$reason" --arg owner "$owner" '{label:$label,result:$result,key:$key,operationId:($operation.id//null),state:($operation.status//null),projectId:($operation.projectId//null),attemptCount:($operation.attemptCount//null),executorOwner:($owner//null),reason:($reason//null)}' >> "$RESULT_DIR/operations.ndjson"; }
-project_id_by_name() { curl -fsS -H "X-Organization-Id: $ORG" "$PROJECT_URL/projects?page=0&size=100" | jq -r --arg n "$1" '.content[]|select(.identification==$n)|.id'|tail -n 1; }
+project_id_by_name() {
+  local name="$1" page=0 response id total_pages
+  while :; do
+    response=$(curl -fsS -H "X-Organization-Id: $ORG" "$PROJECT_URL/projects?page=$page&size=100")
+    id=$(jq -r --arg n "$name" '.content[]? | select(.identification==$n) | .id' <<<"$response" | tail -n 1)
+    [[ -n "$id" ]] && { echo "$id"; return 0; }
+    total_pages=$(jq -r '.totalPages // 0' <<<"$response")
+    (( page + 1 >= total_pages )) && return 1
+    page=$((page + 1))
+  done
+}
 
 echo "Starting isolated distributed environment"
 "${COMPOSE[@]}" up -d postgres team-service project-service project-proxy planning-a planning-b

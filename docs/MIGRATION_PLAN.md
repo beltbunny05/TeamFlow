@@ -340,3 +340,7 @@ O roadmap permanece em 37.3.1 concluída para revisão e 37.3.2 como próxima et
 As operações coordenadas de atualização, movimentação, redimensionamento, exclusão lógica e restauração reutilizam V3/V6/V7 e não exigiram nova migration. Os critérios distribuídos J–R e a regressão A–I foram executados em ambiente isolado real. A próxima dependência é a revisão da Etapa 37.3.3; a Etapa 37.4 não foi iniciada.
 
 Consolidação: os trechos anteriores deste documento que listam a 37.3.2 como futura são históricos e foram superados pela autorização e execução desta etapa. Não há nova migration nesta etapa. Permanecem como dependências para etapas posteriores a atomicidade distribuída, a reconciliação automática de alterações externas e a autenticação definitiva.
+
+## Etapa 37.3.3 — aceite final do backend
+
+Concluída a correção de execução do Testcontainers no Docker Desktop e validadas as suítes completas dos quatro serviços. A–R e o cenário integrado operacional foram aprovados. A transição para 37.4 pode consumir os contratos documentados, respeitando `202`, estados de operação, conflitos persistidos e avaliação incompleta.

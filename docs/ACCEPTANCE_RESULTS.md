@@ -93,3 +93,8 @@ docker compose -p teamflow-acceptance down -v --remove-orphans
 ```
 
 O último comando remove somente os containers, rede e volume do projeto Compose descartável `teamflow-acceptance`; não deve ser substituído pelo projeto Compose de desenvolvimento.
+## Consolidação final do backend operacional — Etapa 37.3.3
+
+As suítes Maven completas dos quatro microsserviços foram aprovadas usando PostgreSQL/Testcontainers com `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`. Os cenários A–R foram aprovados com serviços reais e o cenário integrado sintético de 40 funcionários, 8 equipes e 12 projetos foi aprovado no run `1796995639`.
+
+O backend está APTO para a transição da Etapa 37.4. Permanecem fora desta aceitação frontend, autenticação definitiva, undo/redo, otimização ampla e atomicidade distribuída XA/2PC.

@@ -269,7 +269,15 @@ def run():
         rule = f"{label.lower()}-remote"
         proxy_reset(); proxy_rule({"id": rule, "method": "PUT", "path": f"/projects/{pid}", "mode": "hold_response"})
         body = update_body(current, "MOVE", current["revision"], plannedStartDate="2030-06-05", plannedEndDate="2030-06-07")
-        holder = threading.Thread(target=lambda: coordinated("PUT", pid, body, current["revision"], key), daemon=True)
+        holder_errors = []
+        def submit_update():
+            try:
+                coordinated("PUT", pid, body, current["revision"], key)
+            except (ConnectionError, OSError, urllib.error.URLError) as error:
+                # Expected when the Planning instance is deliberately killed
+                # while the proxy is holding the response (scenario P).
+                holder_errors.append(str(error))
+        holder = threading.Thread(target=submit_update, daemon=True)
         holder.start(); wait_proxy("response_held", rule)
         remote_after = project(pid)[1]
         if kill_before_release:
@@ -281,6 +289,8 @@ def run():
             release(rule); holder.join(timeout=10)
         operation = wait_op(PLANNING_B, key)
         final = project(pid)[1]
+        if holder_errors and not kill_before_release:
+            raise RuntimeError(f"unexpected coordinated update connection failure: {holder_errors[-1]}")
         return pid, operation, remote_after, final
 
     # O and P: response loss and process interruption after the remote commit.

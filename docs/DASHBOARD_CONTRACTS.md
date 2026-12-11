@@ -155,3 +155,7 @@ Nesse caso o serviço retorna `202 Accepted`, `X-Operation-Id` e um `PlanningOpe
 `PUT /planning/projects/{projectId}` exige `X-Organization-Id`, `Idempotency-Key`, `If-Match` e corpo com `mode` (`UPDATE`, `MOVE` ou `RESIZE`) e `expectedProjectRevision`. `MOVE` exige nova data inicial; `RESIZE` exige novo período. `DELETE /planning/projects/{projectId}` e `POST /planning/projects/{projectId}/restore` exigem contexto, idempotência e revisão.
 
 `200` só é retornado após passos obrigatórios concluídos; operações pendentes retornam `202` e `X-Operation-Id`. Estados: `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `COMPLETED`, `COMPENSATED`, `FAILED` e `RECOVERY_REQUIRED`. Datas são inclusivas; `INHERITED` acompanha `MOVE` e é ajustado em `RESIZE`, enquanto `CUSTOM` permanece. Mudanças de localidade não estimam transporte.
+
+Para `RESIZE`, `plannedStartDate` e `plannedEndDate` devem ser enviados juntos. A resposta pode ser `200` com o resultado coordenado ou `202` com `X-Operation-Id`; nesse caso o cliente consulta `/planning/operations/by-key?key=...` e só interpreta o projeto como concluído em estado terminal. `DELETE` e `restore` usam a mesma regra de idempotência e `If-Match`.
+
+Operações diretas atuais: `POST/PUT/DELETE /planning/direct/allocations` e `POST/PUT/DELETE /planning/direct/transports`, sempre com `X-Organization-Id`, `Idempotency-Key` e revisão esperada quando aplicável. Essas APIs retornam diagnósticos operacionais sem converter conflitos salvos em erro HTTP.

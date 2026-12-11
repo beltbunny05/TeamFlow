@@ -215,3 +215,5 @@ O proxy precisou interpretar corpos `chunked` enviados pelo cliente HTTP do Spri
 O Planning Service continua orquestrando por REST. Project Service mantém cadastro, período, localidade, revisão e exclusão lógica; Planning mantém participações, snapshots, transportes, diagnósticos e passos da Saga. Não foram introduzidos XA/2PC, mensageria ou novo serviço.
 
 As operações usam `planning_operations` e passos `COORDINATED_BEFORE`, `COORDINATED_REMOTE`, `COORDINATED_LOCAL` e `COORDINATED_COMPENSATE`. `MOVE` aplica o deslocamento em dias a todas as participações; `RESIZE` modifica apenas `INHERITED`. A compensação usa revisão esperada e, diante de alteração posterior legítima, termina em `RECOVERY_REQUIRED` sem sobrescrever dados.
+
+Aceitação final: o runner Maven com `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` aprovou as quatro suítes completas. O cenário integrado real confirmou leitura agregada, isolamento e operações coordenadas. Não há garantia de atomicidade distribuída entre Project e Planning; estados intermediários permanecem consultáveis por operação.

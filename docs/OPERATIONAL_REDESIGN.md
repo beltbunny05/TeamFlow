@@ -157,3 +157,6 @@ O Planning Service passou a persistir o corpo normalizado da intenção, o passo
 Os estados da Saga são `RECEIVED`, `PROCESSING`, `WAITING_RETRY`, `COMPENSATING`, `COMPLETED`, `COMPENSATED`, `FAILED` e `RECOVERY_REQUIRED`. Retry usa limite, backoff exponencial, jitter e a mesma chave derivada do passo. Timeout não provoca compensação automática antes da confirmação do efeito remoto. A compensação é exclusão lógica idempotente e, se não puder ser confirmada com segurança, a operação permanece `RECOVERY_REQUIRED`.
 
 Esta implementação cobre somente a criação unificada. A coordenação de movimentação, redimensionamento, localidade, exclusão/restauração completa e Saga distribuída com serviços reais permanece fora desta etapa.
+# Estado de validação backend — Etapa 37.3.3
+
+R01–R22 e DT01–DT08 foram confrontadas com os contratos e a implementação. A matriz completa, evidências e classificações estão em `docs/BACKEND_OPERATIONAL_ACCEPTANCE.md`. Decisões reservadas ao frontend ou a etapas posteriores permanecem aprovadas como direção de produto, mas não são declaradas implementadas no backend.
