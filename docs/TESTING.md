@@ -493,3 +493,9 @@ Nota da execução complementar: com o socket Docker montado e `TESTCONTAINERS_R
 Atualização final: a configuração correta foi executada com `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`. Nessa execução, Identity 1/1, Team 5/5, Project 6/6 e Planning 49/49 passaram. A limitação anterior fica registrada como diagnóstico histórico; não deve ser usada como resultado final.
 
 O cenário integrado final está em `tests/distributed/run-operational-acceptance.py`, run `1796995639`. Ele comprovou inclusão, substituição e remoção de participações, além de 40 funcionários, 8 equipes, 12 projetos, transportes e operações coordenadas. O benchmark real do agregado teve cinco amostras, média de 348,43 ms, payload de 84.784 bytes, 60 projetos, 40 equipes, 120 funcionários, 40 alocações, 10 transportes e 6 issues no banco sintético isolado. A–R foram reexecutados e aprovados; a regressão A–I usou paginação completa do helper de fixtures, evitando truncamento quando o banco de testes acumulou mais de 100 projetos.
+
+## Etapa 37.4 — frontend operacional
+
+`cd frontend && npm test -- --run` passou com 6 arquivos e 45 testes; `npm run build` passou. A cobertura inclui criação unificada, projeto sem recursos, recursos reais, `INHERITED`, ausência de propostas/fixed, idempotência, polling de `202` e cancelamento do polling.
+
+Para validação manual: `docker compose up --build` na raiz e abrir `http://localhost:5173`. Verificar Planejamento e Projetos em 1920×1080, 1440×900, 1366×768 e 1024×768: criar sem recursos, múltiplas equipes, funcionário individual, editar, excluir logicamente, observar estados pendentes e confirmar atualização da timeline. A validação visual em navegador não foi executada neste ambiente.

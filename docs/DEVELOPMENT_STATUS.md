@@ -648,3 +648,9 @@ Validação final da etapa: J–R `APROVADO` na execução `1796953218` e regres
 ### Aceitação final 37.3.3
 
 A causa do bloqueio Maven foi corrigida no runner com `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`; Identity 1/1, Team 5/5, Project 6/6 e Planning 49/49 passaram com PostgreSQL 16 real. A–R foram reexecutados; o cenário integrado `run-operational-acceptance.py` aprovou 40 funcionários, 8 equipes, 12 projetos, quatro localidades, transportes, substituição/remoção de participações, operações coordenadas, exclusão/restauração e isolamento no run `1796995639`. Benchmark do agregado: cinco amostras, média 348,43 ms e 84.784 bytes. Relatório: `docs/BACKEND_OPERATIONAL_ACCEPTANCE.md`.
+
+## Etapa 37.4 — transição operacional do frontend
+
+Implementados `frontend/src/services/planningApi.js` e `frontend/src/features/projects/UnifiedProjectForm.jsx`. Projetos e Planejamento compartilham criação/edição com equipes e funcionários reais, participações `INHERITED`/`CUSTOM`, projeto sem recursos, idempotência, revisão e polling de operações `202`.
+
+A interface ativa deixou de consultar propostas e de exibir cards, aprovação, descarte, fixed ou cadeados. O backend legado e seus dados continuam preservados. Validação local: 45 testes frontend aprovados e build Vite aprovado. Navegador real não estava disponível; a validação visual permanece pendente.

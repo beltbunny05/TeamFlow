@@ -69,7 +69,7 @@ describe('estrutura visual da timeline', () => {
     render(<TimelineView data={data({ proposalAllocations: [allocation({ id: 'proposal-1', source: 'PROPOSAL' })] })} timezone="UTC" />)
 
     expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
-    expect(screen.getByText(/planejamento confirmado/)).toBeInTheDocument()
+    expect(screen.queryByText(/planejamento confirmado/i)).not.toBeInTheDocument()
   })
 
   it('preserva o calendário e a altura mínima quando não há registros', () => {

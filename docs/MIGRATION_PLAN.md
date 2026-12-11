@@ -344,3 +344,9 @@ Consolidação: os trechos anteriores deste documento que listam a 37.3.2 como f
 ## Etapa 37.3.3 — aceite final do backend
 
 Concluída a correção de execução do Testcontainers no Docker Desktop e validadas as suítes completas dos quatro serviços. A–R e o cenário integrado operacional foram aprovados. A transição para 37.4 pode consumir os contratos documentados, respeitando `202`, estados de operação, conflitos persistidos e avaliação incompleta.
+
+## Etapa 37.4 — estado da transição frontend
+
+Implementação frontend realizada: `UnifiedProjectForm` e `planningApi.js` substituem o fluxo ativo de propostas por intenções coordenadas de criação, edição e exclusão lógica. O formulário é compartilhado entre Projetos e Planejamento, carrega equipes/funcionários por paginação, permite `INHERITED`/`CUSTOM` e não exige recursos. A UI não exibe propostas ou fixed; endpoints, tabelas e registros legados permanecem preservados.
+
+O acompanhamento de operações `202` é somente durante a sessão atual, com polling cancelável e replay pela mesma chave. IndexedDB, recuperação após fechamento do navegador, timeline hierárquica, drag-and-drop, histórico e autenticação permanecem fora desta etapa. O aceite visual depende de navegador real.

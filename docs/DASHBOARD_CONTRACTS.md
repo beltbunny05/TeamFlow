@@ -159,3 +159,9 @@ Nesse caso o serviço retorna `202 Accepted`, `X-Operation-Id` e um `PlanningOpe
 Para `RESIZE`, `plannedStartDate` e `plannedEndDate` devem ser enviados juntos. A resposta pode ser `200` com o resultado coordenado ou `202` com `X-Operation-Id`; nesse caso o cliente consulta `/planning/operations/by-key?key=...` e só interpreta o projeto como concluído em estado terminal. `DELETE` e `restore` usam a mesma regra de idempotência e `If-Match`.
 
 Operações diretas atuais: `POST/PUT/DELETE /planning/direct/allocations` e `POST/PUT/DELETE /planning/direct/transports`, sempre com `X-Organization-Id`, `Idempotency-Key` e revisão esperada quando aplicável. Essas APIs retornam diagnósticos operacionais sem converter conflitos salvos em erro HTTP.
+
+## Consumo frontend — Etapa 37.4
+
+O frontend usa uma única intenção no Planning Service: criação em `POST /planning/projects`, edição em `PUT /planning/projects/{id}` com `If-Match`, `mode=UPDATE` e `expectedProjectRevision`, exclusão em `DELETE /planning/projects/{id}` e restauração em `POST /planning/projects/{id}/restore`. Todas as escritas usam `X-Organization-Id` e `Idempotency-Key`; `X-Correlation-Id` é encaminhado quando disponível.
+
+Em `202 Accepted`, a interface exibe processamento e consulta `/planning/operations/{id}` ou `/planning/operations/by-key?key=...` até estado terminal. `COMPLETED` confirma, `COMPENSATED` não confirma a criação e `RECOVERY_REQUIRED` exige recuperação explícita. `SAVED_WITH_CONFLICTS`, `SAVED_WITH_PENDING` e `SAVED_WITH_INCOMPLETE_EVALUATION` são resultados persistidos e não erros estruturais.

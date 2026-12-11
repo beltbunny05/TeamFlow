@@ -13,7 +13,11 @@ export async function request(baseUrl, path, options = {}) {
   const body = await response.json().catch(() => ({}))
   if (!response.ok) {
     const fieldMessage = body.fields ? Object.values(body.fields).join(' ') : ''
-    throw new Error(fieldMessage || body.message || 'Não foi possível concluir a operação.')
+    const error = new Error(fieldMessage || body.message || body.errorMessage || 'Não foi possível concluir a operação.')
+    error.status = response.status
+    error.body = body
+    error.headers = response.headers
+    throw error
   }
-  return body
+  return { ...body, __httpStatus: response.status, __headers: response.headers }
 }

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconAlertTriangle,
-  IconCalendarEvent,
   IconChevronDown,
   IconCrosshair,
   IconMinus,
   IconPlus,
   IconRefresh,
-  IconLock,
   IconTruck,
 } from '@tabler/icons-react'
 import { Button, IconButton } from '../../../components/ui/Button'
@@ -116,9 +114,8 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreat
       <div>
         <h2 id="planning-timeline-title">{VIEWS[view]}</h2>
       </div>
-      <span className="timeline-source"><IconCalendarEvent size={16} aria-hidden="true" /> Planejamento confirmado</span>
     </div>
-    <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} onCreateAllocation={onCreateAllocation} />
+    <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
     {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} />}
@@ -126,10 +123,9 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreat
   </section>
 }
 
-export function TimelineControls({ view = 'projects', onViewChange, preferences, onPreference, onReset, onToday, onLocate, hasCommitment, onCreateAllocation }) {
+export function TimelineControls({ view = 'projects', onViewChange, preferences, onPreference, onReset, onToday, onLocate, hasCommitment }) {
   return <div className="timeline-controls" aria-label="Controles da timeline">
     <div className="timeline-control-group timeline-temporal-controls">
-      {onCreateAllocation && <Button icon={IconPlus} onClick={onCreateAllocation}>Criar</Button>}
       <Button variant="secondary" onClick={onToday}>Hoje</Button>
       <Button variant="auxiliary" disabled={!hasCommitment} onClick={onLocate} icon={IconCrosshair}>Localizar compromisso</Button>
     </div>
@@ -188,7 +184,7 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
         </div>
       </div>
     </div>
-    <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · {data.source === 'PROPOSAL' ? 'proposta explicitamente consultada' : 'planejamento confirmado'} · timezone de referência: {timezone}</p>
+    <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · operação direta · timezone de referência: {timezone}</p>
   </div>
 }
 
@@ -241,10 +237,10 @@ function TransportRow({ transports, from, to, today, dayWidth }) {
 
 function AllocationBar({ allocation, geometry, lane, conflict, density, displayName }) {
   const [surface, rail] = projectColor(allocation.projectId)
-  const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}${allocation.fixed ? ' · compromisso fixado' : ''}`
+  const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}`
   return <span className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} tabIndex="0" title={label} aria-label={label} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
-    <span className="timeline-allocation-content">{allocation.fixed && <IconLock size={13} aria-label="Fixado" />}{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
+    <span className="timeline-allocation-content">{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
   </span>
 }
 
@@ -368,7 +364,7 @@ function nearestCommitmentDate(data, today) {
   return future?.startDate || allocations.find((item) => item.startDate <= today && item.endDate >= today)?.startDate || allocations.map((item) => item.startDate).sort().at(-1) || null
 }
 function clampDate(value, from, to) { return compareDates(value, from) < 0 ? from : compareDates(value, to) > 0 ? to : value }
-function translateStatus(status) { return { CONFIRMED: 'Confirmado', FIXED: 'Fixado', PENDING: 'Pendente', BLOCKING: 'Bloqueado', CANCELLED: 'Cancelado' }[status] || status || 'Confirmado' }
+function translateStatus(status) { return { CONFIRMED: 'Confirmado', PENDING: 'Pendente', BLOCKING: 'Bloqueado', CANCELLED: 'Cancelado' }[status] || status || 'Confirmado' }
 function todayWithin(today, from, to) { return today >= from && today <= to }
 function formatMonth(date) { return new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)) }
 function weekday(date) { return new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)).replace('.', '') }

@@ -39,6 +39,12 @@ Os componentes estruturais da timeline ficam na feature de planejamento, em `fro
 
 O motor geométrico continua separado da apresentação. A timeline usa `dateToGeometry`, `transportGeometry` e `generatePeriods`, mantém barras acessíveis por foco e título, e não detecta conflitos nem altera regras de negócio. Foram implementados apenas leitura, sobreposição visual, conflitos explicitamente retornados, transportes pendentes e estados de carregamento/erro/vazio.
 
+## Formulário operacional unificado — Etapa 37.4
+
+`UnifiedProjectForm` (`frontend/src/features/projects/UnifiedProjectForm.jsx`) é compartilhado entre Projetos e Planejamento. Recebe `mode`, `initialValue`, `catalog`, `catalogLoading`, `formError`, `saving`, `onSubmit` e `onCancel`. Seleciona equipes e funcionários reais, permite projeto sem recursos e serializa participações `INHERITED` ou `CUSTOM`. `planningApi.js` centraliza idempotência, revisões, exclusão/restauração e consulta de operações.
+
+O acompanhamento de `202 Accepted` usa polling cancelável por sessão e consulta por `operationId` ou pela mesma `Idempotency-Key`. O cancelamento do polling não cancela a Saga no servidor. IndexedDB, recuperação após fechamento do navegador, undo/redo e autenticação continuam fora desta etapa.
+
 Não foram implementados drag-and-drop, resize, histórico, rascunhos, alternativas, seleção múltipla, navegação temporal ou edição da timeline. A validação visual em navegador real continua pendente quando houver um browser disponível no ambiente.
 
 ## Timeline compartilhada — Etapa 36.4.4
