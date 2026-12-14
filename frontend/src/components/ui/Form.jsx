@@ -6,7 +6,7 @@ export function FormField({ label, description, error, required, children, id })
   const descriptionId = description ? `${fieldId}-description` : undefined
   const errorId = error ? `${fieldId}-error` : undefined
   const control = children && typeof children === 'object' ? { ...children, props: { ...children.props, id: children.props.id || fieldId, 'aria-describedby': [descriptionId, errorId, children.props['aria-describedby']].filter(Boolean).join(' ') || undefined, 'aria-invalid': error ? 'true' : undefined } } : children
-  return <div className="ui-form-field"><label htmlFor={fieldId}>{label}{required && <span aria-hidden="true"> *</span>}</label>{description && <p id={descriptionId} className="ui-field-description">{description}</p>}{control}{error && <p id={errorId} className="ui-field-error" role="alert">{error}</p>}</div>
+  return <div className="ui-form-field"><label htmlFor={fieldId}>{label}{required && <span className="ui-required-mark" aria-hidden="true">*</span>}</label>{description && <p id={descriptionId} className="ui-field-description">{description}</p>}{control}{error && <p id={errorId} className="ui-field-error" role="alert">{error}</p>}</div>
 }
 
 export const Input = forwardRef(function Input(props, ref) { return <input ref={ref} {...props} /> })

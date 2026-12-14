@@ -35,6 +35,9 @@ describe('componentes reutilizáveis', () => {
     expect(input.getAttribute('aria-describedby')).toMatch(/description/)
     expect(input.getAttribute('aria-describedby')).toMatch(/error/)
     expect(screen.getByRole('alert')).toHaveTextContent('Informe um valor')
+    const label = screen.getByText('Identificação').closest('label')
+    expect(label?.querySelector('.ui-required-mark')).toHaveTextContent('*')
+    expect(label?.textContent).toBe('Identificação*')
   })
 
   it('permite navegação de paginação sem expor controles inválidos', () => {

@@ -36,6 +36,22 @@ describe('fluxo operacional direto da PlanningPage', () => {
     expect(screen.getByText('Ana Silva')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Novo projeto' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Salvar' })).toBeInTheDocument()
+    expect(screen.queryByText(/intenção operacional/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fechar' })).toBeInTheDocument()
+  })
+
+  it('pesquisa recursos, mostra seleção abaixo do seletor e permite remoção', async () => {
+    render(<PlanningPage />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Criar' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Novo projeto' }))
+    await waitFor(() => expect(screen.getByText('Equipe Norte')).toBeInTheDocument())
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Pesquisar equipes' }), { target: { value: 'Norte' } })
+    fireEvent.click(screen.getByRole('option', { name: 'Equipe Norte' }))
+    expect(screen.getByText('Selecionados')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remover Equipe Norte' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remover Equipe Norte' }))
+    expect(screen.queryByRole('button', { name: 'Remover Equipe Norte' })).not.toBeInTheDocument()
   })
 
   it('envia uma única intenção coordenada com participações e sem fixed', async () => {
@@ -47,7 +63,7 @@ describe('fluxo operacional direto da PlanningPage', () => {
     fireEvent.change(screen.getByLabelText(/Nome/), { target: { value: 'Projeto Direto' } })
     fireEvent.change(screen.getByLabelText(/Data inicial/), { target: { value: '2026-12-03' } })
     fireEvent.change(screen.getByLabelText(/Data final/), { target: { value: '2026-12-05' } })
-    fireEvent.click(screen.getByLabelText('Equipe Norte'))
+    fireEvent.click(screen.getByRole('option', { name: 'Equipe Norte' }))
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(screen.getByText('Projeto salvo.')).toBeInTheDocument())
     const post = globalThis.fetch.mock.calls.find(([url, options]) => url.includes('/planning/projects') && options.method === 'POST')

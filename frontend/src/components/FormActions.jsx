@@ -1,9 +1,9 @@
 import { Button } from './ui/Button'
 
-export function FormActions({ saving, onCancel }) {
+export function FormActions({ saving, onCancel, cancelVariant = 'secondary' }) {
   return (
     <div className="form-actions">
-      <Button variant="secondary" onClick={onCancel}>Cancelar</Button>
+      <Button variant={cancelVariant} onClick={onCancel}>Cancelar</Button>
       <Button type="submit" loading={saving}>Salvar</Button>
     </div>
   )
