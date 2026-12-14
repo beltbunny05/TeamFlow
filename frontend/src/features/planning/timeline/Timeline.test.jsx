@@ -37,13 +37,34 @@ describe('estrutura visual da timeline', () => {
   })
 
   it('recorta intervalos preservando a data original e representa conflito explícito', () => {
-    render(<TimelineView data={data({ allocations: [allocation({ startDate: '2027-02-28', endDate: '2027-03-06' })], issues: [{ id: 'issue-1', severity: 'ALERT', type: 'BLOCKING', message: 'Conflito', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'PROPOSAL' }] })} timezone="UTC" />)
+    render(<TimelineView data={data({ allocations: [allocation({ startDate: '2027-02-28', endDate: '2027-03-06' })], issues: [{ id: 'issue-1', severity: 'ALERT', type: 'OVERLAPPING_ALLOCATION', message: 'Conflito', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'DIRECT' }] })} timezone="UTC" />)
 
     const bar = document.querySelector('.timeline-allocation')
     expect(bar).toHaveClass('is-conflict')
     expect(bar).toHaveAttribute('aria-label', expect.stringContaining('2027-02-28'))
     expect(bar).toHaveAttribute('aria-label', expect.stringContaining('2027-03-06'))
     expect(bar).toHaveStyle({ width: '360px' })
+  })
+
+  it('sinaliza a alocação principal e a relacionada do mesmo diagnóstico', () => {
+    const first = allocation({ id: 'allocation-main' })
+    const second = allocation({ id: 'allocation-related', startDate: '2027-03-04', endDate: '2027-03-04' })
+    render(<TimelineView data={data({ allocations: [first, second], issues: [{ id: 'issue-1', severity: 'ALERT', type: 'OVERLAPPING_ALLOCATION', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-related'], source: 'DIRECT' }] })} timezone="UTC" />)
+
+    expect(document.querySelectorAll('.timeline-allocation.is-conflict')).toHaveLength(2)
+  })
+
+  it('abre a edição ao clicar ou confirmar uma barra pelo teclado', () => {
+    const onAllocationClick = vi.fn()
+    render(<TimelineView data={data({ issues: [{ id: 'issue-1', severity: 'ALERT', type: 'OVERLAPPING_ALLOCATION', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'DIRECT' }] })} timezone="UTC" onAllocationClick={onAllocationClick} />)
+    const bar = screen.getByRole('button', { name: /Projeto Alfa|Compromisso/ })
+
+    fireEvent.click(bar)
+    fireEvent.keyDown(bar, { key: 'Enter' })
+
+    expect(onAllocationClick).toHaveBeenCalledTimes(1)
+    expect(onAllocationClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'allocation-1' }), expect.objectContaining({ allocations: expect.any(Array) }))
+    expect(bar).toHaveClass('is-conflict')
   })
 
   it('representa transportes confirmados e pendentes sem inventar largura', () => {

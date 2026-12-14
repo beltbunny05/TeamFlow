@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { IconPlus } from '@tabler/icons-react'
 import { ErrorMessage } from '../../components/Feedback'
+import { LoadingState } from '../../components/ui/DataDisplay'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Overlay'
-import { createIdempotencyKey, createUnifiedProject, isPendingOperation, resolveOperation, waitForOperation } from '../../services/planningApi'
-import { loadPlanningCatalog, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
+import { PROJECT_API_URL } from '../../app/config'
+import { request } from '../../services/httpClient'
+import { createIdempotencyKey, createUnifiedProject, isPendingOperation, resolveOperation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
+import { loadPlanningCatalog, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
 export function PlanningPage() {
@@ -13,6 +16,10 @@ export function PlanningPage() {
   const [catalogError, setCatalogError] = useState('')
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [projectModalOpen, setProjectModalOpen] = useState(false)
+  const [projectModalMode, setProjectModalMode] = useState('create')
+  const [projectFormValue, setProjectFormValue] = useState(null)
+  const [editingProject, setEditingProject] = useState(null)
+  const [loadingProject, setLoadingProject] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveState, setSaveState] = useState(null)
   const [error, setError] = useState('')
@@ -36,19 +43,22 @@ export function PlanningPage() {
   }, [createMenuOpen])
   useEffect(() => () => clearTimeout(createMenuCloseTimer.current), [])
 
-  const createProject = async (payload) => {
-    const idempotencyKey = createIdempotencyKey('create-project')
+  const saveProject = async (payload) => {
+    const editing = projectModalMode === 'edit'
+    const idempotencyKey = createIdempotencyKey(editing ? 'update-project' : 'create-project')
     pendingKey.current = idempotencyKey
     setSaving(true); setError(''); setSaveState('SAVING')
     try {
-      const result = await createUnifiedProject(payload, { idempotencyKey })
+      const result = editing
+        ? await updateUnifiedProject(editingProject.id, { ...payload, mode: 'UPDATE', expectedProjectRevision: editingProject.revision }, { idempotencyKey, revision: editingProject.revision })
+        : await createUnifiedProject(payload, { idempotencyKey })
       pendingOperationId.current = result?.id || null
       if (isPendingOperation(result)) setSaveState('PROCESSING')
       const finalResult = await resolveOperation(result, { idempotencyKey })
       const status = finalResult?.status
       if (status === 'COMPENSATED') throw new Error('A operação foi compensada e o projeto não foi concluído.')
       if (status === 'FAILED' || status === 'RECOVERY_REQUIRED') { setSaveState(status); throw new Error(finalResult.errorMessage || 'A operação exige recuperação no servidor.') }
-      setSaveState(finalResult.persistenceStatus || 'SAVED'); setProjectModalOpen(false); setTimelineRefreshKey((value) => value + 1)
+      setSaveState(finalResult.persistenceStatus || 'SAVED'); closeProjectModal(); setTimelineRefreshKey((value) => value + 1)
     } catch (saveError) { if (saveError.name !== 'AbortError') { setError(saveError.message); setSaveState(saveError.code === 'OPERATION_POLL_TIMEOUT' ? 'PROCESSING' : null) } } finally { setSaving(false) }
   }
   const recoverPending = async () => {
@@ -56,7 +66,19 @@ export function PlanningPage() {
     setSaving(true); setError(''); setSaveState('PROCESSING')
     try { const result = await waitForOperation({ operationId: pendingOperationId.current, idempotencyKey: pendingKey.current }); if (result.status === 'COMPLETED') { setSaveState(result.result?.persistenceStatus || 'SAVED'); setTimelineRefreshKey((value) => value + 1) } else { setSaveState(result.status); setError(result.errorMessage || 'A operação exige recuperação no servidor.') } } catch (recoveryError) { setError(recoveryError.message) } finally { setSaving(false) }
   }
-  const openProject = () => { setCreateMenuOpen(false); setError(''); setSaveState(null); setProjectModalOpen(true) }
+  const openProject = () => { setCreateMenuOpen(false); setError(''); setSaveState(null); setProjectModalMode('create'); setProjectFormValue(null); setEditingProject(null); setProjectModalOpen(true) }
+  const openAllocationEditor = async (allocation, timelineData) => {
+    setError(''); setSaveState(null); setCreateMenuOpen(false); setLoadingProject(true); setProjectModalMode('edit'); setProjectModalOpen(true)
+    try {
+      const project = await request(PROJECT_API_URL, `/projects/${allocation.projectId}`)
+      const allocations = (timelineData?.allocations || []).filter((item) => item.projectId === allocation.projectId)
+      setEditingProject(project)
+      setProjectFormValue(projectToUnifiedValue(project, project.participations?.length ? project.participations : allocations))
+    } catch (loadError) {
+      setProjectModalOpen(false); setError(loadError.message)
+    } finally { setLoadingProject(false) }
+  }
+  const closeProjectModal = () => { if (saving) return; setProjectModalOpen(false); setProjectModalMode('create'); setProjectFormValue(null); setEditingProject(null) }
   const openModule = (hash) => { setCreateMenuOpen(false); window.location.hash = `${hash}?action=create` }
   const cancelClose = () => clearTimeout(createMenuCloseTimer.current)
   const scheduleClose = () => { cancelClose(); createMenuCloseTimer.current = setTimeout(() => setCreateMenuOpen(false), 500) }
@@ -64,8 +86,8 @@ export function PlanningPage() {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel refreshKey={timelineRefreshKey} onCreateAllocation={openProject} />
-    <Modal open={projectModalOpen} title="Novo projeto" onClose={() => !saving && setProjectModalOpen(false)}><UnifiedProjectForm catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={createProject} onCancel={() => setProjectModalOpen(false)} /></Modal>
+    <TimelinePanel refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} />
+    <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
   </section>
 }
 

@@ -76,7 +76,7 @@ async function fetchTimeline({ from, to }, signal) {
   return request(PLANNING_API_URL, `/planning/timeline?${query.toString()}`, { signal })
 }
 
-export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreateAllocation }) {
+export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAllocationClick }) {
   const [{ from, to }] = useState(currentMonthRange)
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
@@ -118,7 +118,7 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onCreat
     <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
@@ -136,7 +136,7 @@ export function TimelineControls({ view = 'projects', onViewChange, preferences,
   </div>
 }
 
-export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
@@ -149,6 +149,7 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
   const rowData = useMemo(() => buildRows(view, data), [data, view])
   const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
   const lastPositionToken = useRef(null)
+  const handleAllocationClick = (allocation) => onAllocationClick?.(allocation, data)
 
   useEffect(() => {
     if (!positionRequest?.date || positionRequest.token === lastPositionToken.current || !scrollRef?.current || !from || !to) return
@@ -178,7 +179,7 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
         <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
         <div className="timeline-body">
           {view === 'projects' && transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
-          {rowData.map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} />)}
+          {rowData.map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} onAllocationClick={handleAllocationClick} />)}
           {rowData.length === 0 && <EmptyTimelineRow label={{ projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
           {rowData.length > 0 && <TimelineFillerRow />}
         </div>
@@ -198,7 +199,7 @@ function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthCh
   </div>
 }
 
-function TimelineRow({ row, issues, from, to, today, density, dayWidth, view }) {
+function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, onAllocationClick }) {
   const positioned = layoutAllocations(row.allocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
   return <div className="timeline-row" style={{ '--timeline-row-height': `${rowHeight}px` }}>
@@ -212,7 +213,7 @@ function TimelineRow({ row, issues, from, to, today, density, dayWidth, view }) 
       {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
       {row.unavailability?.map((item) => <UnavailableBar key={`unavailable-${item.startDate}-${item.endDate}`} item={item} from={from} to={to} dayWidth={dayWidth} />)}
       {row.transports?.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} dayWidth={dayWidth} />)}
-      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} density={density} displayName={allocation.displayName} />)}
+      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} density={density} displayName={allocation.displayName} onClick={onAllocationClick} />)}
     </div>
   </div>
 }
@@ -235,13 +236,13 @@ function TransportRow({ transports, from, to, today, dayWidth }) {
   </div>
 }
 
-function AllocationBar({ allocation, geometry, lane, conflict, density, displayName }) {
+function AllocationBar({ allocation, geometry, lane, conflict, density, displayName, onClick }) {
   const [surface, rail] = projectColor(allocation.projectId)
   const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}`
-  return <span className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} tabIndex="0" title={label} aria-label={label} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
+  return <button type="button" className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} onClick={() => onClick?.(allocation)} title={label} aria-label={label} data-allocation-id={allocation.id} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
     <span className="timeline-allocation-content">{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
-  </span>
+  </button>
 }
 
 function UnavailableBar({ item, from, to, dayWidth }) {
@@ -328,7 +329,14 @@ function safeGeometry(startDate, endDate, from, to, dayWidth) {
 }
 
 function hasConflict(allocation, issues) {
-  return issues.some((issue) => issue.severity === 'ALERT' && (issue.id === allocation.id || issue.relatedIds?.includes(allocation.id)))
+  return issues.some((issue) => issue.severity === 'ALERT' && (
+    issue.id === allocation.id ||
+    issue.allocationId === allocation.id ||
+    issue.allocationIds?.includes(allocation.id) ||
+    issue.relatedAllocationIds?.includes(allocation.id) ||
+    issue.relatedIds?.includes(allocation.id) ||
+    (issue.projectId === allocation.projectId && issue.resourceId === allocation.resourceId)
+  ))
 }
 
 function projectColor(id) {
