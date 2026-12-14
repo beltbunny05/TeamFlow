@@ -7,7 +7,7 @@ import { Modal } from '../../components/ui/Overlay'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
 import { createIdempotencyKey, createUnifiedProject, isPendingOperation, resolveOperation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
-import { loadPlanningCatalog, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
+import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
 export function PlanningPage() {
@@ -50,7 +50,7 @@ export function PlanningPage() {
     setSaving(true); setError(''); setSaveState('SAVING')
     try {
       const result = editing
-        ? await updateUnifiedProject(editingProject.id, { ...payload, mode: 'UPDATE', expectedProjectRevision: editingProject.revision }, { idempotencyKey, revision: editingProject.revision })
+        ? await updateUnifiedProject(editingProject.id, { ...payload, mode: projectEditMode(editingProject, payload), expectedProjectRevision: editingProject.revision }, { idempotencyKey, revision: editingProject.revision })
         : await createUnifiedProject(payload, { idempotencyKey })
       pendingOperationId.current = result?.id || null
       if (isPendingOperation(result)) setSaveState('PROCESSING')

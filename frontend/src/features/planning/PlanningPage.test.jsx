@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { PlanningPage } from './PlanningPage'
+import { projectEditMode } from '../projects/UnifiedProjectForm'
 
 const team = { id: 'team-1', identification: 'Equipe Norte' }
 const employee = { id: 'employee-1', identification: 'Ana Silva' }
@@ -72,6 +73,11 @@ describe('fluxo operacional direto da PlanningPage', () => {
     expect(body.participations).toEqual([expect.objectContaining({ resourceId: team.id, periodMode: 'INHERITED' })])
     expect(post[1].headers['Idempotency-Key']).toMatch(/^create-project-/)
     expect(body.fixed).toBeUndefined()
+  })
+
+  it('usa RESIZE ao editar o período do projeto para atualizar participações herdadas', () => {
+    expect(projectEditMode({ plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' }, { plannedStartDate: '2026-12-04', plannedEndDate: '2026-12-05' })).toBe('RESIZE')
+    expect(projectEditMode({ plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' }, { plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' })).toBe('UPDATE')
   })
 
   it('fecha o menu por clique externo e Escape', async () => {

@@ -101,6 +101,12 @@ describe('estrutura visual da timeline', () => {
     expect(screen.getByText('01')).toBeInTheDocument()
   })
 
+  it('preserva o modo de período retornado pelo contrato agregado', () => {
+    render(<TimelineView data={data({ allocations: [allocation({ periodMode: 'INHERITED' })] })} timezone="UTC" />)
+
+    expect(document.querySelector('.timeline-allocation')).toBeInTheDocument()
+  })
+
   it('expõe controles independentes de densidade, zoom e restauração', () => {
     const onPreference = vi.fn()
     const onReset = vi.fn()
@@ -154,5 +160,13 @@ describe('estrutura visual da timeline', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Equipes' }))
     fireEvent.click(screen.getByRole('tab', { name: 'Funcionários' }))
     expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('refaz a consulta agregada quando a operação de edição confirma a atualização', async () => {
+    const fetcher = vi.fn().mockResolvedValue(data())
+    const { rerender } = render(<TimelinePanel fetcher={fetcher} refreshKey={0} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    rerender(<TimelinePanel fetcher={fetcher} refreshKey={1} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
   })
 })

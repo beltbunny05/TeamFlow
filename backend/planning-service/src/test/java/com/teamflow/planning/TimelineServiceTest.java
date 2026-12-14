@@ -32,6 +32,7 @@ class TimelineServiceTest {
         prepareRemoteData();
         TimelineResponse response = service.read(organization, LocalDate.of(2027, 3, 1), LocalDate.of(2027, 3, 31), null);
         assertThat(response.allocations()).extracting(TimelineAllocation::id).containsExactly(allocationId(0));
+        assertThat(response.allocations()).singleElement().extracting(TimelineAllocation::periodMode).isEqualTo("CUSTOM");
     }
 
     @Test

@@ -5,7 +5,7 @@ import { FormHeading } from '../../components/FormActions'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
 import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, resolveOperation, updateUnifiedProject } from '../../services/planningApi'
-import { loadPlanningCatalog, projectToUnifiedValue, UnifiedProjectForm } from './UnifiedProjectForm'
+import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from './UnifiedProjectForm'
 
 const EMPTY_PROJECT = { identification: '', client: '', description: '', plannedStartDate: '', plannedEndDate: '', localities: [{ identification: '' }], participations: [] }
 
@@ -70,7 +70,7 @@ export function ProjectPage({ initialAction }) {
       const idempotencyKey = createIdempotencyKey(editingId === 'new' ? 'create-project' : 'update-project')
       const result = editingId === 'new'
         ? await createUnifiedProject(payload, { idempotencyKey })
-        : await updateUnifiedProject(editingId, { ...payload, mode: 'UPDATE', expectedProjectRevision: selectedProject?.revision ?? 0 }, { idempotencyKey, revision: selectedProject?.revision ?? 0 })
+        : await updateUnifiedProject(editingId, { ...payload, mode: projectEditMode(selectedProject, payload), expectedProjectRevision: selectedProject?.revision ?? 0 }, { idempotencyKey, revision: selectedProject?.revision ?? 0 })
       const operation = await resolveOperation(result, { idempotencyKey })
       if (['FAILED', 'RECOVERY_REQUIRED', 'COMPENSATED'].includes(operation.status)) throw new Error(operation.errorMessage || 'A operação não foi concluída.')
       const persisted = operation.result || operation

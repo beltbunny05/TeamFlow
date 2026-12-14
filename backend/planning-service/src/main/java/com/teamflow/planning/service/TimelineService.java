@@ -138,7 +138,7 @@ public class TimelineService {
     }
 
     private TimelineAllocation allocation(AllocationResponse a, String source, String operation) {
-        return new TimelineAllocation(a.id(), a.projectId(), a.resourceType(), a.resourceId(), a.startDate(), a.endDate(), a.fixed(), a.status(), a.memberIds(), source, operation);
+        return new TimelineAllocation(a.id(), a.projectId(), a.resourceType(), a.resourceId(), a.startDate(), a.endDate(), a.fixed(), a.status(), a.memberIds(), a.periodMode(), source, operation);
     }
 
     private TimelineAllocation proposalAllocation(ProposalItem item, Map<UUID, List<RemoteMembership>> membershipsByTeam) {
@@ -146,7 +146,7 @@ public class TimelineService {
                 ? membershipsByTeam.getOrDefault(item.resourceId(), List.of()).stream().map(RemoteMembership::employeeId).distinct().toList()
                 : item.resourceId() == null ? List.of() : List.of(item.resourceId());
         return new TimelineAllocation(item.itemId(), item.projectId(), item.resourceType(), item.resourceId(), item.startDate(), item.endDate(), item.fixed(), item.status(),
-                members, "PROPOSAL", item.operation());
+                members, null, "PROPOSAL", item.operation());
     }
 
     private TimelineTransport transport(TransportResponse t, String source) {
