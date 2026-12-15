@@ -350,3 +350,9 @@ Concluída a correção de execução do Testcontainers no Docker Desktop e vali
 Implementação frontend realizada: `UnifiedProjectForm` e `planningApi.js` substituem o fluxo ativo de propostas por intenções coordenadas de criação, edição e exclusão lógica. O formulário é compartilhado entre Projetos e Planejamento, carrega equipes/funcionários por paginação, permite `INHERITED`/`CUSTOM` e não exige recursos. A UI não exibe propostas ou fixed; endpoints, tabelas e registros legados permanecem preservados.
 
 O acompanhamento de operações `202` é somente durante a sessão atual, com polling cancelável e replay pela mesma chave. IndexedDB, recuperação após fechamento do navegador, timeline hierárquica, drag-and-drop, histórico e autenticação permanecem fora desta etapa. O aceite visual depende de navegador real.
+
+## Encerramento da Etapa 37.4
+
+A aceitação manual foi concluída com sucesso e a regressão técnica final aprovou o frontend operacional, os quatro serviços com PostgreSQL/Testcontainers e os cenários distribuídos A–R. A interface de propostas e os controles de `fixed` não fazem parte do fluxo ativo; entidades, endpoints e dados históricos legados permanecem preservados. O estado `periodMode` foi protegido contra conversão silenciosa em payloads nulos ou ausentes.
+
+As lacunas reservadas à Etapa 37.5 são exclusivamente a timeline hierárquica, barras principais de projetos sem recursos, expansão/recolhimento, menus contextuais e integração contextual entre Projetos e Planejamento.

@@ -499,3 +499,11 @@ O cenário integrado final está em `tests/distributed/run-operational-acceptanc
 `cd frontend && npm test -- --run` passou com 6 arquivos e 45 testes; `npm run build` passou. A cobertura inclui criação unificada, projeto sem recursos, recursos reais, `INHERITED`, ausência de propostas/fixed, idempotência, polling de `202` e cancelamento do polling.
 
 Para validação manual: `docker compose up --build` na raiz e abrir `http://localhost:5173`. Verificar Planejamento e Projetos em 1920×1080, 1440×900, 1366×768 e 1024×768: criar sem recursos, múltiplas equipes, funcionário individual, editar, excluir logicamente, observar estados pendentes e confirmar atualização da timeline. A validação visual em navegador não foi executada neste ambiente.
+
+### Aceitação final da Etapa 37.4
+
+Executado com Docker socket montado e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50, todos sem erro ou falha. O frontend passou 53/53 testes e `npm run build`. `docker compose config --quiet`, build Docker relevante e `git diff --check` também foram executados com sucesso.
+
+Os cenários distribuídos A–I foram executados por `tests/distributed/run-saga-acceptance.sh`; J–R por `tests/distributed/run-coordinated-acceptance.py`. Ambos utilizaram Project/Team/Planning reais, PostgreSQL isolado, proxy de falhas e duas instâncias do Planning. Todos foram registrados como APROVADO em `tests/distributed/results/operations.ndjson` e `coordinated-1797358382.ndjson`.
+
+O cenário I/R terminou em `RECOVERY_REQUIRED` por revisão obsoleta, preservando a alteração posterior; isso é o resultado esperado, não uma falha. Durante o teardown do Testcontainers foram observados avisos de validação de conexões Hikari fechadas e espera do Surefire; os relatórios finais permaneceram verdes. A validação visual manual foi confirmada pelo usuário nesta etapa.

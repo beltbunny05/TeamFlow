@@ -654,3 +654,11 @@ A causa do bloqueio Maven foi corrigida no runner com `TESTCONTAINERS_HOST_OVERR
 Implementados `frontend/src/services/planningApi.js` e `frontend/src/features/projects/UnifiedProjectForm.jsx`. Projetos e Planejamento compartilham criação/edição com equipes e funcionários reais, participações `INHERITED`/`CUSTOM`, projeto sem recursos, idempotência, revisão e polling de operações `202`.
 
 A interface ativa deixou de consultar propostas e de exibir cards, aprovação, descarte, fixed ou cadeados. O backend legado e seus dados continuam preservados. Validação local: 45 testes frontend aprovados e build Vite aprovado. Navegador real não estava disponível; a validação visual permanece pendente.
+
+## Aceitação final da Etapa 37.4
+
+A validação manual do usuário aprovou a substituição operacional do fluxo de propostas: criação unificada, múltiplas equipes, projetos sem recursos, conflitos persistidos, edição coordenada, herança de períodos, atualização da timeline, barras conflitantes, `ConfirmDialog` e exclusão lógica.
+
+Regressão técnica final: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50 testes aprovados com PostgreSQL real via Testcontainers e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`; frontend 53/53 testes aprovados e build Vite aprovado. Os cenários distribuídos A–I e J–R foram reexecutados com serviços reais no ambiente isolado `teamflow-saga` e aprovados. A regressão confirmou CORS para `If-Match`, rejeição de origem não autorizada, `periodMode`, semântica `UPDATE`/`MOVE`/`RESIZE`, reconciliação, idempotência e exclusão lógica.
+
+Foi corrigida uma proteção de compatibilidade: `periodMode` nulo ou ausente em uma participação existente não altera silenciosamente `INHERITED` para `CUSTOM`. Os avisos de Hikari/Surefire observados ocorrem durante o encerramento dos bancos efêmeros do Testcontainers; não produziram falhas nos relatórios. Ryuk permaneceu habilitado e não foram observados containers efêmeros órfãos. Permanecem fora desta etapa a timeline hierárquica, menus contextuais avançados e integração contextual futura da Etapa 37.5.

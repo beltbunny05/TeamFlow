@@ -292,6 +292,10 @@ Este plano permanece como histórico da construção visual das etapas 36.1–36
 ## Etapa 37.4 — transição frontend
 
 `UnifiedProjectForm` é compartilhado por Projetos e Planejamento. A criação usa uma única intenção em `POST /planning/projects`; a edição usa `PUT /planning/projects/{id}` com revisão e idempotência. A PlanningPage acompanha `202`, preserva a chave durante a sessão e atualiza a timeline após confirmação durável. A UI ativa não consulta mais propostas nem exibe aprovação, descarte, fixed ou cadeados; os artefatos backend legados permanecem preservados.
+
+### Encerramento da Etapa 37.4
+
+A transição para criação, edição e exclusão lógica diretas foi validada manualmente e por regressão automatizada. Permanecem preservados os contratos backend legados e os dados históricos. A próxima etapa deverá tratar somente as capacidades hierárquicas e contextuais explicitamente reservadas no roadmap.
 # Nota de transição backend — Etapa 37.3.3
 
 O backend operacional foi aceito para consumo pela Etapa 37.4. O frontend deverá usar `POST /planning/projects`, `PUT/DELETE/restore /planning/projects/{id}`, as operações diretas existentes e `GET /planning/timeline`. Deve consultar operações por `operationId` ou `Idempotency-Key` após `202`, distinguir `SAVED_WITH_CONFLICTS`/`SAVED_WITH_INCOMPLETE_EVALUATION` de erro estrutural e nunca inferir disponibilidade a partir de listas incompletas. A remoção da UI legada de propostas permanece uma etapa posterior autorizada separadamente.

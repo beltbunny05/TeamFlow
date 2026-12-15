@@ -162,6 +162,8 @@ Operações diretas atuais: `POST/PUT/DELETE /planning/direct/allocations` e `PO
 
 ## Consumo frontend — Etapa 37.4
 
-O frontend usa uma única intenção no Planning Service: criação em `POST /planning/projects`, edição em `PUT /planning/projects/{id}` com `If-Match`, `mode=UPDATE` e `expectedProjectRevision`, exclusão em `DELETE /planning/projects/{id}` e restauração em `POST /planning/projects/{id}/restore`. Todas as escritas usam `X-Organization-Id` e `Idempotency-Key`; `X-Correlation-Id` é encaminhado quando disponível.
+O frontend usa uma única intenção no Planning Service: criação em `POST /planning/projects`, edição em `PUT /planning/projects/{id}` com `If-Match`, `expectedProjectRevision` e modo explícito (`UPDATE` sem mudança de período, `RESIZE` para alteração de datas e `MOVE` para deslocamento), exclusão em `DELETE /planning/projects/{id}` e restauração em `POST /planning/projects/{id}/restore`. Todas as escritas usam `X-Organization-Id` e `Idempotency-Key`; `X-Correlation-Id` é encaminhado quando disponível.
 
 Em `202 Accepted`, a interface exibe processamento e consulta `/planning/operations/{id}` ou `/planning/operations/by-key?key=...` até estado terminal. `COMPLETED` confirma, `COMPENSATED` não confirma a criação e `RECOVERY_REQUIRED` exige recuperação explícita. `SAVED_WITH_CONFLICTS`, `SAVED_WITH_PENDING` e `SAVED_WITH_INCOMPLETE_EVALUATION` são resultados persistidos e não erros estruturais.
+
+O agregado `GET /planning/timeline` inclui `periodMode` nas alocações confirmadas. Em edições coordenadas, o backend preserva o modo persistido quando o campo é omitido ou nulo para uma participação existente; uma participação nova sem modo segue o default de criação documentado. Isso evita converter silenciosamente `INHERITED` em `CUSTOM` durante retries ou payloads legados.

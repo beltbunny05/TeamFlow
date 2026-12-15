@@ -21,6 +21,15 @@ class PlanningServiceTest {
     private final UUID resource = UUID.randomUUID();
 
     @Test
+    void preservesExistingInheritedModeWhenCoordinatedPayloadOmitsPeriodMode() {
+        ObjectNode item = objectMapper().createObjectNode().putNull("periodMode");
+        AllocationResponse existing = new AllocationResponse(UUID.randomUUID(), organization, UUID.randomUUID(), "TEAM", resource,
+                LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 2), false, "CONFIRMED", OffsetDateTime.now(), OffsetDateTime.now(), 3, List.of(), "INHERITED");
+
+        assertThat(PlanningService.resolveParticipationPeriodMode(item, existing)).isEqualTo("INHERITED");
+    }
+
+    @Test
     void detectsOverlappingAllocationAsBlocking() {
         UUID project = UUID.randomUUID();
         when(repository.allocations(any(), isNull(), eq("EMPLOYEE"), eq(resource), any(), any()))

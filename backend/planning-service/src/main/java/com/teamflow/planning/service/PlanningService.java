@@ -374,16 +374,27 @@ public class PlanningService {
         if (operationType.startsWith("DELETE") || operationType.startsWith("RESTORE")) return current;
         String mode = payload.path("mode").asText("UPDATE").toUpperCase();
         RemoteProject before = sagaBeforeProject(org, payload);
+        LocalDate inheritedStart = null;
+        LocalDate inheritedEnd = null;
         if ("MOVE".equals(mode)) {
             LocalDate requestedStart = LocalDate.parse(payload.path("plannedStartDate").asText());
             long shift = java.time.temporal.ChronoUnit.DAYS.between(before.plannedStartDate(), requestedStart);
             for (AllocationResponse allocation : current) repo.updatePeriod(org, allocation.id(), allocation.startDate().plusDays(shift), allocation.endDate().plusDays(shift), allocation.periodMode(), allocation.revision());
+            inheritedStart = requestedStart;
+            inheritedEnd = before.plannedEndDate().plusDays(shift);
         } else if ("RESIZE".equals(mode)) {
             if (!payload.hasNonNull("plannedStartDate") || !payload.hasNonNull("plannedEndDate")) throw new IllegalArgumentException("RESIZE requires a project period");
             LocalDate start = LocalDate.parse(payload.get("plannedStartDate").asText()); LocalDate end = LocalDate.parse(payload.get("plannedEndDate").asText());
             for (AllocationResponse allocation : current) if ("INHERITED".equals(allocation.periodMode())) repo.updatePeriod(org, allocation.id(), start, end, allocation.periodMode(), allocation.revision());
+            inheritedStart = start;
+            inheritedEnd = end;
         }
-        if (payload.has("participations") && !payload.get("participations").isNull()) syncParticipations(org, projectId, current, payload.get("participations"));
+        if (payload.has("participations") && !payload.get("participations").isNull()) {
+            List<AllocationResponse> refreshed = ("MOVE".equals(mode) || "RESIZE".equals(mode))
+                    ? repo.projectAllocations(org, projectId).stream().filter(a -> !"CANCELLED".equals(a.status())).toList()
+                    : current;
+            syncParticipations(org, projectId, refreshed, payload.get("participations"), inheritedStart, inheritedEnd);
+        }
         return repo.projectAllocations(org, projectId).stream().filter(a -> !"CANCELLED".equals(a.status())).toList();
     }
 
@@ -394,19 +405,30 @@ public class PlanningService {
                 .orElseThrow(() -> new IllegalStateException("Coordinated project snapshot is unavailable"));
     }
 
-    private void syncParticipations(UUID org, UUID projectId, List<AllocationResponse> current, JsonNode desired) {
+    private void syncParticipations(UUID org, UUID projectId, List<AllocationResponse> current, JsonNode desired, LocalDate inheritedStart, LocalDate inheritedEnd) {
         Set<String> retained = new HashSet<>();
         for (JsonNode item : desired) {
             String type = normalizeType(item.path("resourceType").asText()); UUID resource = UUID.fromString(item.path("resourceId").asText());
             validateResourceReference(org, type, resource); validateDates(LocalDate.parse(item.path("startDate").asText()), LocalDate.parse(item.path("endDate").asText()));
             String key = type + ":" + resource; retained.add(key);
             AllocationResponse existing = current.stream().filter(a -> key.equals(a.resourceType() + ":" + a.resourceId())).findFirst().orElse(null);
-            String mode = item.path("periodMode").asText("CUSTOM").toUpperCase();
-            AllocationRequest allocation = new AllocationRequest(projectId, type, resource, LocalDate.parse(item.path("startDate").asText()), LocalDate.parse(item.path("endDate").asText()), false);
+            String mode = resolveParticipationPeriodMode(item, existing);
+            LocalDate start = LocalDate.parse(item.path("startDate").asText());
+            LocalDate end = LocalDate.parse(item.path("endDate").asText());
+            if ("INHERITED".equals(mode) && inheritedStart != null && inheritedEnd != null) {
+                start = inheritedStart;
+                end = inheritedEnd;
+            }
+            AllocationRequest allocation = new AllocationRequest(projectId, type, resource, start, end, false);
             if (existing == null) repo.saveAllocation(org, allocation, snapshotMembers(org, allocation), mode);
             else repo.updateDirectAllocation(org, existing.id(), new DirectAllocationUpdateRequest(projectId, type, resource, allocation.startDate(), allocation.endDate(), mode, existing.revision()), snapshotMembers(org, allocation));
         }
         for (AllocationResponse allocation : current) if (!retained.contains(allocation.resourceType() + ":" + allocation.resourceId())) repo.cancelDirectAllocation(org, allocation.id(), allocation.revision());
+    }
+
+    public static String resolveParticipationPeriodMode(JsonNode item, AllocationResponse existing) {
+        if (item.hasNonNull("periodMode")) return item.get("periodMode").asText().toUpperCase();
+        return existing == null || existing.periodMode() == null ? "CUSTOM" : existing.periodMode().toUpperCase();
     }
 
     private RemoteProject remoteProjectStep(UUID org, PlanningOperationResponse operation, UnifiedProjectRequest request, UUID correlation, String owner) {

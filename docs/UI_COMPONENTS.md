@@ -65,4 +65,4 @@ npm run build
 npm run dev -- --host 127.0.0.1
 ```
 
-Para executar o fluxo operacional completo, use `docker compose up --build` na raiz e acesse `http://localhost:5173`. Verifique manualmente as páginas Planejamento, Projetos, Equipes e Funcionários, incluindo criar/editar, cancelar, estados vazio/carregando/erro, aprovação de propostas e navegação compacta da sidebar.
+Para executar o fluxo operacional completo, use `docker compose up --build` na raiz e acesse `http://localhost:5173`. Verifique manualmente as páginas Planejamento, Projetos, Equipes e Funcionários, incluindo criar/editar, cancelar, estados vazio/carregando/erro, exclusão lógica e navegação compacta da sidebar. Propostas e `fixed` permanecem apenas como compatibilidade histórica do backend.
