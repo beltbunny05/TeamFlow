@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader'
 import { EmptyState, ErrorMessage, LoadingState } from '../../components/Feedback'
 import { FormHeading } from '../../components/FormActions'
+import { ConfirmDialog } from '../../components/ui/Overlay'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
 import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, resolveOperation, updateUnifiedProject } from '../../services/planningApi'
@@ -19,6 +20,8 @@ export function ProjectPage({ initialAction }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [catalog, setCatalog] = useState({ teams: [], employees: [] })
   const [catalogLoading, setCatalogLoading] = useState(true)
 
@@ -87,16 +90,23 @@ export function ProjectPage({ initialAction }) {
     }
   }
 
+  const requestRemoveProject = () => {
+    if (!selectedProject || deleting) return
+    setFormError('')
+    setDeleteDialogOpen(true)
+  }
+
   const removeProject = async () => {
-    if (!selectedProject || !window.confirm(`Excluir logicamente o projeto ${selectedProject.identification}?`)) return
+    if (!selectedProject || deleting) return
+    setDeleting(true)
     setFormError('')
     try {
       const key = createIdempotencyKey('delete-project')
       const result = await deleteUnifiedProject(selectedProject.id, { idempotencyKey: key, revision: selectedProject.revision })
       const operation = await resolveOperation(result, { idempotencyKey: key })
       if (!['COMPLETED', 'SAVED', undefined].includes(operation.status)) throw new Error(operation.errorMessage || 'A exclusão exige recuperação.')
-      setSelectedProject(null); setView('list'); await loadProjects()
-    } catch (deleteError) { setFormError(deleteError.message) }
+      setDeleteDialogOpen(false); setSelectedProject(null); setView('list'); await loadProjects()
+    } catch (deleteError) { setFormError(deleteError.message) } finally { setDeleting(false) }
   }
 
   return (
@@ -109,8 +119,13 @@ export function ProjectPage({ initialAction }) {
             <EmptyState title="Nenhum projeto cadastrado" description="Cadastre o primeiro projeto para começar." actionLabel="Novo projeto" onAction={startCreate} />
           ) : <ProjectTable projects={projects} selectedId={selectedProject?.id} onSelect={(project) => { setSelectedProject(project); setEditingId(null); setView('detail') }} />}
         </div>}
-      {view === 'detail' && selectedProject && <div className="content-section detail-page"><BackButton onClick={() => setView('list')} /><ProjectDetails project={selectedProject} onEdit={() => startEdit(selectedProject)} onDelete={removeProject} /></div>}
+      {view === 'detail' && selectedProject && <div className="content-section detail-page"><BackButton onClick={() => setView('list')} /><ProjectDetails project={selectedProject} onEdit={() => startEdit(selectedProject)} onDelete={requestRemoveProject} /></div>}
       {(view === 'new' || view === 'edit') && <div className="content-section form-page"><BackButton onClick={closeEditor} /><UnifiedProjectForm mode={editingId === 'new' ? 'create' : 'edit'} initialValue={form} catalog={catalog} catalogLoading={catalogLoading} saving={saving} formError={formError} onSubmit={saveProject} onCancel={closeEditor} /></div>}
+      <ConfirmDialog open={deleteDialogOpen} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteDialogOpen(false)} onConfirm={removeProject} description={`O projeto “${selectedProject?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`}>
+        {selectedProject?.participations?.length > 0 && <p>{selectedProject.participations.length} participação(ões) associada(s) serão afetadas.</p>}
+        {selectedProject?.transports?.length > 0 && <p>{selectedProject.transports.length} transporte(s) associado(s) foram identificados no contrato.</p>}
+        {formError && <p className="ui-field-error" role="alert">{formError}</p>}
+      </ConfirmDialog>
     </section>
   )
 }
