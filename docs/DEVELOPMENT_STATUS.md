@@ -655,12 +655,16 @@ Implementados `frontend/src/services/planningApi.js` e `frontend/src/features/pr
 
 A interface ativa deixou de consultar propostas e de exibir cards, aprovação, descarte, fixed ou cadeados. O backend legado e seus dados continuam preservados. Validação local: 45 testes frontend aprovados e build Vite aprovado. Navegador real não estava disponível; a validação visual permanece pendente.
 
+## Etapa 37.5 — timeline hierárquica e menus contextuais
+
+Implementada a hierarquia operacional da visão Projetos: barra principal pelo período cadastral, projetos sem recursos visíveis com pendência âmbar e participações em linhas filhas expansíveis. Equipes e Funcionários continuam usando o mesmo renderer sem hierarquia artificial. Menus contextuais em portal conectam edição, participação, navegação e exclusão lógica aos fluxos existentes, com foco, Escape e fechamento externo. Drag-and-drop, resize, seleção coletiva e resolução contextual permanecem reservados às etapas posteriores.
+
 ## Aceitação final da Etapa 37.4
 
 A validação manual do usuário aprovou a substituição operacional do fluxo de propostas: criação unificada, múltiplas equipes, projetos sem recursos, conflitos persistidos, edição coordenada, herança de períodos, atualização da timeline, barras conflitantes, `ConfirmDialog` e exclusão lógica.
 
 Regressão técnica final: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50 testes aprovados com PostgreSQL real via Testcontainers e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`; frontend 53/53 testes aprovados e build Vite aprovado. Os cenários distribuídos A–I e J–R foram reexecutados com serviços reais no ambiente isolado `teamflow-saga` e aprovados. A regressão confirmou CORS para `If-Match`, rejeição de origem não autorizada, `periodMode`, semântica `UPDATE`/`MOVE`/`RESIZE`, reconciliação, idempotência e exclusão lógica.
 
-Foi corrigida uma proteção de compatibilidade: `periodMode` nulo ou ausente em uma participação existente não altera silenciosamente `INHERITED` para `CUSTOM`. Os avisos de Hikari/Surefire observados ocorrem durante o encerramento dos bancos efêmeros do Testcontainers; não produziram falhas nos relatórios. Ryuk permaneceu habilitado e não foram observados containers efêmeros órfãos. Permanecem fora desta etapa a timeline hierárquica, menus contextuais avançados e integração contextual futura da Etapa 37.5.
+Foi corrigida uma proteção de compatibilidade: `periodMode` nulo ou ausente em uma participação existente não altera silenciosamente `INHERITED` para `CUSTOM`. Os avisos de Hikari/Surefire observados ocorrem durante o encerramento dos bancos efêmeros do Testcontainers; não produziram falhas nos relatórios. Ryuk permaneceu habilitado e não foram observados containers efêmeros órfãos. A timeline hierárquica e os menus contextuais são tratados na seção vigente da Etapa 37.5.
 
-Regressão de encerramento em 16/12/2026: os cenários A–I foram aprovados no run `1797440245` e J–R no run `1797440299`, com os resultados preservados em `tests/distributed/results/`.
+Regressão de encerramento em 16/12/2026: os cenários A–I foram aprovados no run `1797440245` e J–R no run `1797440299`, com os resultados preservados em `tests/distributed/results/`. As capacidades hierárquicas e contextuais foram posteriormente entregues na Etapa 37.5; permanecem reservados somente os itens explicitamente indicados na seção vigente.

@@ -3,10 +3,10 @@ import { IconPlus } from '@tabler/icons-react'
 import { ErrorMessage } from '../../components/Feedback'
 import { LoadingState } from '../../components/ui/DataDisplay'
 import { Button } from '../../components/ui/Button'
-import { Modal } from '../../components/ui/Overlay'
+import { ConfirmDialog, Modal } from '../../components/ui/Overlay'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
-import { createIdempotencyKey, createUnifiedProject, isPendingOperation, resolveOperation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
+import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, deleteDirectAllocation, isPendingOperation, resolveOperation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
 import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
@@ -24,6 +24,8 @@ export function PlanningPage() {
   const [saveState, setSaveState] = useState(null)
   const [error, setError] = useState('')
   const [timelineRefreshKey, setTimelineRefreshKey] = useState(0)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const createMenuRef = useRef(null)
   const createMenuCloseTimer = useRef(null)
   const pendingKey = useRef(null)
@@ -78,6 +80,33 @@ export function PlanningPage() {
       setProjectModalOpen(false); setError(loadError.message)
     } finally { setLoadingProject(false) }
   }
+  const requestProjectDelete = async (project) => {
+    try {
+      const current = await request(PROJECT_API_URL, `/projects/${project.id}`)
+      setDeleteTarget(current)
+    } catch (loadError) { setError(loadError.message) }
+  }
+  const removeProject = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true); setError('')
+    try {
+      const key = createIdempotencyKey('delete-project')
+      const result = await deleteUnifiedProject(deleteTarget.id, { idempotencyKey: key, revision: deleteTarget.revision })
+      const operation = await resolveOperation(result, { idempotencyKey: key })
+      if (!['COMPLETED', 'SAVED', undefined].includes(operation.status)) throw new Error(operation.errorMessage || 'A exclusão exige recuperação.')
+      setDeleteTarget(null); setTimelineRefreshKey((value) => value + 1)
+    } catch (deleteError) { setError(deleteError.message) } finally { setDeleting(false) }
+  }
+  const removeAllocation = async (allocation) => {
+    if (!allocation?.id || allocation.revision == null) return
+    setError('')
+    try {
+      const key = createIdempotencyKey('delete-participation')
+      const result = await deleteDirectAllocation(allocation.id, { idempotencyKey: key, body: { expectedRevision: allocation.revision } })
+      await resolveOperation(result, { idempotencyKey: key })
+      setTimelineRefreshKey((value) => value + 1)
+    } catch (removeError) { setError(removeError.message) }
+  }
   const closeProjectModal = () => { if (saving) return; setProjectModalOpen(false); setProjectModalMode('create'); setProjectFormValue(null); setEditingProject(null) }
   const openModule = (hash) => { setCreateMenuOpen(false); window.location.hash = `${hash}?action=create` }
   const cancelClose = () => clearTimeout(createMenuCloseTimer.current)
@@ -86,8 +115,9 @@ export function PlanningPage() {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} />
+    <TimelinePanel refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} />
     <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
+    <ConfirmDialog open={Boolean(deleteTarget)} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteTarget(null)} onConfirm={removeProject} description={`O projeto “${deleteTarget?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`} />
   </section>
 }
 

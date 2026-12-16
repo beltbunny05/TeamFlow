@@ -119,6 +119,7 @@ public class TimelineService {
 
     private TimelineProject project(RemoteProject p, List<AllocationResponse> allocations, List<TimelineAllocation> proposal) {
         return new TimelineProject(p.id(), p.identification(), p.localities() == null ? List.of() : p.localities().stream().map(RemoteLocality::identification).toList(),
+                p.plannedStartDate(), p.plannedEndDate(), p.revision(),
                 allocations.stream().filter(a -> p.id().equals(a.projectId())).map(AllocationResponse::id).toList(),
                 proposal.stream().filter(a -> p.id().equals(a.projectId())).map(TimelineAllocation::id).toList());
     }
@@ -138,7 +139,7 @@ public class TimelineService {
     }
 
     private TimelineAllocation allocation(AllocationResponse a, String source, String operation) {
-        return new TimelineAllocation(a.id(), a.projectId(), a.resourceType(), a.resourceId(), a.startDate(), a.endDate(), a.fixed(), a.status(), a.memberIds(), a.periodMode(), source, operation);
+        return new TimelineAllocation(a.id(), a.projectId(), a.resourceType(), a.resourceId(), a.startDate(), a.endDate(), a.fixed(), a.status(), a.memberIds(), a.revision(), a.periodMode(), source, operation);
     }
 
     private TimelineAllocation proposalAllocation(ProposalItem item, Map<UUID, List<RemoteMembership>> membershipsByTeam) {
@@ -146,7 +147,7 @@ public class TimelineService {
                 ? membershipsByTeam.getOrDefault(item.resourceId(), List.of()).stream().map(RemoteMembership::employeeId).distinct().toList()
                 : item.resourceId() == null ? List.of() : List.of(item.resourceId());
         return new TimelineAllocation(item.itemId(), item.projectId(), item.resourceType(), item.resourceId(), item.startDate(), item.endDate(), item.fixed(), item.status(),
-                members, null, "PROPOSAL", item.operation());
+                members, 0, null, "PROPOSAL", item.operation());
     }
 
     private TimelineTransport transport(TransportResponse t, String source) {

@@ -45,8 +45,14 @@
 .timeline-row { min-height: var(--timeline-row-height, 30px); border-bottom: 1px solid var(--color-border); }
 .timeline-resource-cell { display: flex; min-height: var(--timeline-row-height, 30px); flex-direction: column; justify-content: center; gap: 2px; padding: var(--timeline-row-padding) var(--space-4); font-size: var(--font-size-sm); }
 .timeline-resource-cell strong { display: flex; align-items: center; gap: var(--space-2); overflow: hidden; font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.timeline-resource-cell.is-child-resource { padding-left: calc(var(--space-4) + var(--space-4)); background: var(--color-surface-secondary); }
+.timeline-child-marker { color: var(--color-text-secondary); font-family: var(--font-mono); }
+.timeline-expand-button { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0; color: var(--color-primary); background: transparent; cursor: pointer; }
+.timeline-expand-button .is-collapsed { transform: rotate(-90deg); }
+.timeline-expand-button:hover, .timeline-expand-button:focus-visible { color: var(--color-accent); background: var(--color-accent-soft); }
 .timeline-resource-cell span { overflow: hidden; color: var(--color-text-secondary); font-size: var(--font-size-xs); text-overflow: ellipsis; white-space: nowrap; }
 .timeline-resource-cell .timeline-muted { color: var(--color-unavailable); font-style: italic; }
+.timeline-pending-label { display: inline-flex; align-items: center; gap: 4px; color: var(--color-warning) !important; font-weight: var(--font-weight-medium); }
 .timeline-unavailability-label { color: var(--color-unavailable) !important; }
 .timeline-empty-row { display: grid; min-height: 400px; grid-template-columns: var(--timeline-resource-width) var(--timeline-track-width); border-bottom: 1px solid var(--color-border); }
 .timeline-empty-row .timeline-resource-cell { min-height: 400px; }
@@ -60,6 +66,10 @@
 .timeline-allocation-content { display: inline-flex; min-width: 0; align-items: center; gap: 4px; padding: 0 7px; overflow: hidden; font-family: var(--font-mono); font-size: 10px; font-weight: var(--font-weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
 .timeline-allocation.is-conflict { z-index: var(--layer-conflict); border-color: var(--conflict-border); color: var(--conflict-text); background: var(--conflict-background); box-shadow: var(--conflict-shadow); transform: translateY(var(--conflict-overlap-offset)); }
 .timeline-allocation.is-conflict:hover, .timeline-allocation.is-conflict:focus-visible { color: var(--conflict-hover-text); background: var(--conflict-hover-background); }
+.timeline-allocation.is-project-bar { height: calc(var(--timeline-bar-height) + 2px); font-weight: var(--font-weight-bold); }
+.timeline-allocation.is-pending { border-color: var(--color-warning); color: var(--color-primary); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface)); }
+.timeline-allocation:hover, .timeline-allocation:focus-visible { z-index: var(--layer-conflict); box-shadow: var(--elevation-functional); transform: translateY(-4px); }
+.timeline-allocation.is-conflict:hover, .timeline-allocation.is-conflict:focus-visible { transform: translateY(calc(-4px + var(--conflict-overlap-offset))); }
 .timeline-unavailability { position: absolute; top: 0; bottom: 0; z-index: var(--layer-content); border-left: 2px solid var(--color-unavailable); background: rgb(107 114 128 / 14%); pointer-events: none; }
 .timeline-transport-row { min-height: 34px; --timeline-row-height: 34px; }
 .timeline-transport-row .timeline-resource-cell { min-height: 34px; }
@@ -69,5 +79,9 @@
 .timeline-caption { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-5); color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
 .timeline-caption-icon { width: 7px; height: 7px; background: var(--color-accent); }
 .timeline-panel .ui-loading-state, .timeline-panel .ui-error-state, .timeline-panel .ui-empty-state { margin: 0 var(--space-5); }
-@media (prefers-reduced-motion: reduce) { .timeline-allocation { transition: none; } }
+.timeline-context-menu { position: fixed; z-index: var(--layer-popover); display: grid; min-width: 232px; padding: var(--space-2) 0; border: 1px solid var(--color-border); box-shadow: var(--elevation-functional); color: var(--color-primary); background: var(--color-surface); }
+.timeline-context-menu button { display: flex; width: 100%; align-items: center; gap: var(--space-2); padding: 9px var(--space-3); border: 0; color: var(--color-primary); background: var(--color-surface); font: inherit; font-size: var(--font-size-sm); text-align: left; cursor: pointer; }
+.timeline-context-menu button:hover, .timeline-context-menu button:focus-visible { background: var(--color-accent-soft); outline: none; }
+.timeline-context-menu button.is-danger { color: var(--color-conflict); }
+@media (prefers-reduced-motion: reduce) { .timeline-allocation { transition: none; transform: none !important; } }
 @media (max-width: 1100px) { .timeline-controls { align-items: flex-start; flex-wrap: wrap; } .timeline-visual-controls { flex-wrap: wrap; } }

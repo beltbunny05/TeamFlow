@@ -107,6 +107,43 @@ describe('estrutura visual da timeline', () => {
     expect(document.querySelector('.timeline-allocation')).toBeInTheDocument()
   })
 
+  it('renderiza projeto recolhido e expõe participações ao expandir', () => {
+    const hierarchical = data({
+      projects: [{ id: 'project-1', identification: 'Projeto Alfa', localities: ['São Paulo'], plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-05', revision: 4, allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+    })
+    render(<TimelineView data={hierarchical} timezone="UTC" />)
+
+    expect(screen.getByRole('button', { name: 'Expandir recursos' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Equipe não identificada')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir recursos' }))
+    expect(screen.getByText('Equipe não identificada')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Recolher recursos' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('mantém a barra principal de projeto sem recursos e sinaliza a pendência', () => {
+    const withoutResources = data({
+      projects: [{ id: 'project-1', identification: 'Projeto Vazio', localities: [], plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-05', revision: 1, allocationIds: [], proposalAllocationIds: [] }],
+      allocations: [],
+    })
+    render(<TimelineView data={withoutResources} timezone="UTC" />)
+
+    expect(screen.getAllByText('Projeto Vazio')).not.toHaveLength(0)
+    expect(screen.getByText('Sem recursos associados')).toBeInTheDocument()
+    expect(document.querySelector('.timeline-allocation.is-project-bar')).toBeInTheDocument()
+    expect(document.querySelector('.timeline-allocation.is-conflict')).not.toBeInTheDocument()
+  })
+
+  it('abre menu contextual por projeto e fecha com Escape', () => {
+    const onProjectDelete = vi.fn()
+    render(<TimelineView data={data({ projects: [{ ...data().projects[0], plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-05' }] })} timezone="UTC" onProjectDelete={onProjectDelete} />)
+
+    fireEvent.click(document.querySelector('.timeline-allocation.is-project-bar'))
+    expect(screen.getByRole('menu', { name: 'Ações de Projeto Alfa' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Excluir projeto' })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
   it('expõe controles independentes de densidade, zoom e restauração', () => {
     const onPreference = vi.fn()
     const onReset = vi.fn()

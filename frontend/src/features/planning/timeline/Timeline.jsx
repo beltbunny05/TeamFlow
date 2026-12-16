@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   IconAlertTriangle,
+  IconCalendarEvent,
   IconChevronDown,
   IconCrosshair,
+  IconEdit,
+  IconExternalLink,
   IconMinus,
   IconPlus,
   IconRefresh,
+  IconTrash,
   IconTruck,
+  IconUserPlus,
+  IconUsers,
 } from '@tabler/icons-react'
 import { Button, IconButton } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Form'
@@ -76,7 +83,7 @@ async function fetchTimeline({ from, to }, signal) {
   return request(PLANNING_API_URL, `/planning/timeline?${query.toString()}`, { signal })
 }
 
-export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAllocationClick }) {
+export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAllocationClick, onProjectDelete, onAllocationRemove }) {
   const [{ from, to }] = useState(currentMonthRange)
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
@@ -118,7 +125,7 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAlloc
     <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
@@ -136,7 +143,7 @@ export function TimelineControls({ view = 'projects', onViewChange, preferences,
   </div>
 }
 
-export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
@@ -147,9 +154,23 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
   const issues = data?.issues || []
   const densityConfig = DENSITIES[density] || DENSITIES.compact
   const rowData = useMemo(() => buildRows(view, data), [data, view])
+  const [expandedProjects, setExpandedProjects] = useState(() => new Set())
+  const [contextMenu, setContextMenu] = useState(null)
   const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
   const lastPositionToken = useRef(null)
   const handleAllocationClick = (allocation) => onAllocationClick?.(allocation, data)
+  const handleContextMenu = (item, target) => {
+    if (!target) return
+    const rect = target.getBoundingClientRect()
+    setContextMenu({ item, x: Math.min(rect.left, window.innerWidth - 280), y: Math.min(rect.bottom + 6, window.innerHeight - 260), target })
+  }
+  useEffect(() => {
+    setExpandedProjects((current) => {
+      const ids = new Set(rowData.filter((row) => row.kind === 'project').map((row) => row.id))
+      const next = new Set([...current].filter((id) => ids.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [rowData])
 
   useEffect(() => {
     if (!positionRequest?.date || positionRequest.token === lastPositionToken.current || !scrollRef?.current || !from || !to) return
@@ -179,12 +200,17 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
         <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
         <div className="timeline-body">
           {view === 'projects' && transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
-          {rowData.map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} onAllocationClick={handleAllocationClick} />)}
+          {rowData.flatMap((row) => {
+            const rows = [row]
+            if (view === 'projects' && row.kind === 'project' && expandedProjects.has(row.id)) rows.push(...row.children)
+            return rows
+          }).map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} expanded={row.kind === 'project' && expandedProjects.has(row.id)} onToggle={() => setExpandedProjects((current) => { const next = new Set(current); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next })} onAllocationClick={handleAllocationClick} onContextMenu={(onProjectDelete || onAllocationRemove) ? handleContextMenu : undefined} />)}
           {rowData.length === 0 && <EmptyTimelineRow label={{ projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
           {rowData.length > 0 && <TimelineFillerRow />}
         </div>
       </div>
     </div>
+    {contextMenu && <TimelineContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
     <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · operação direta · timezone de referência: {timezone}</p>
   </div>
 }
@@ -199,21 +225,22 @@ function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthCh
   </div>
 }
 
-function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, onAllocationClick }) {
+function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, expanded, onToggle, onAllocationClick, onContextMenu }) {
   const positioned = layoutAllocations(row.allocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
   return <div className="timeline-row" style={{ '--timeline-row-height': `${rowHeight}px` }}>
-    <div className="timeline-resource-cell">
-      <strong>{row.label}</strong>
+    <div className={`timeline-resource-cell ${row.kind === 'child' ? 'is-child-resource' : ''}`}>
+      <strong>{row.kind === 'project' && <button className="timeline-expand-button" type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} recursos`} aria-expanded={expanded} onClick={onToggle}>{expanded ? <IconChevronDown size={15} /> : <IconChevronDown className="is-collapsed" size={15} />}</button>}{row.kind === 'child' && <span className="timeline-child-marker" aria-hidden="true">↳</span>}{row.label}</strong>
       {row.secondary && <span>{row.secondary}</span>}
       {row.unavailability?.map((item) => <span className="timeline-unavailability-label" key={`${item.startDate}-${item.endDate}`}>Indisponível: {item.startDate} → {item.endDate}</span>)}
-      {row.allocations.length === 0 && <span className="timeline-muted">Sem alocação no período</span>}
+      {row.kind === 'project' && row.hasNoResources && <span className="timeline-pending-label"><IconAlertTriangle size={12} /> Sem recursos associados</span>}
+      {row.allocations.length === 0 && row.kind !== 'project' && <span className="timeline-muted">Sem alocação no período</span>}
     </div>
     <div className="timeline-track" aria-label={`${VIEWS[view]} ${row.label}`}>
       {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
       {row.unavailability?.map((item) => <UnavailableBar key={`unavailable-${item.startDate}-${item.endDate}`} item={item} from={from} to={to} dayWidth={dayWidth} />)}
       {row.transports?.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} dayWidth={dayWidth} />)}
-      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} density={density} displayName={allocation.displayName} onClick={onAllocationClick} />)}
+      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} pending={row.kind === 'project' && row.hasNoResources} density={density} displayName={allocation.displayName} onClick={(item, target) => { if (item.isProjectBar && onContextMenu) onContextMenu(row.project, target); else if (onContextMenu) onContextMenu({ allocation: item, project: row.project }, target); else onAllocationClick?.(item.isProjectBar ? (row.children?.[0]?.allocations?.[0] || item) : item) }} />)}
     </div>
   </div>
 }
@@ -236,10 +263,10 @@ function TransportRow({ transports, from, to, today, dayWidth }) {
   </div>
 }
 
-function AllocationBar({ allocation, geometry, lane, conflict, density, displayName, onClick }) {
+function AllocationBar({ allocation, geometry, lane, conflict, pending, density, displayName, onClick }) {
   const [surface, rail] = projectColor(allocation.projectId)
   const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}`
-  return <button type="button" className={`timeline-allocation ${conflict ? 'is-conflict' : ''}`} onClick={() => onClick?.(allocation)} title={label} aria-label={label} data-allocation-id={allocation.id} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
+  return <button type="button" className={`timeline-allocation ${allocation.isProjectBar ? 'is-project-bar' : ''} ${pending ? 'is-pending' : ''} ${conflict ? 'is-conflict' : ''}`} onClick={(event) => onClick?.(allocation, event.currentTarget)} title={label} aria-label={label} data-allocation-id={allocation.id} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
     <span className="timeline-allocation-content">{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
   </button>
@@ -311,14 +338,21 @@ function buildRows(view, data) {
     transports: (data.transports || []).filter((transport) => transport.resourceType === 'EMPLOYEE' && transport.resourceId === employee.id),
     unavailability: employee.unavailability || [],
   }))
-  return projects.map((project) => ({
-    id: project.id,
-    label: project.identification || 'Projeto sem identificação',
-    secondary: project.localities?.join(' · '),
-    allocations: (byProject.get(project.id) || []).map((allocation) => ({ ...allocation, displayName: allocation.resourceType === 'TEAM' ? teamNames.get(allocation.resourceId) : employeeNames.get(allocation.resourceId) })),
-    transports: [],
-    unavailability: [],
-  }))
+  return projects.map((project) => {
+    const projectAllocations = (byProject.get(project.id) || []).map((allocation) => ({ ...allocation, displayName: allocation.resourceType === 'TEAM' ? teamNames.get(allocation.resourceId) : employeeNames.get(allocation.resourceId) }))
+    const fallbackStart = projectAllocations.map((item) => item.startDate).sort()[0]
+    const fallbackEnd = projectAllocations.map((item) => item.endDate).sort().at(-1)
+    const mainStart = project.plannedStartDate || fallbackStart
+    const mainEnd = project.plannedEndDate || fallbackEnd
+    const legacyFlat = !project.plannedStartDate || !project.plannedEndDate
+    const main = legacyFlat ? projectAllocations : (mainStart && mainEnd ? [{ id: `project-${project.id}`, projectId: project.id, resourceType: 'PROJECT', resourceId: project.id, startDate: mainStart, endDate: mainEnd, status: 'CONFIRMED', periodMode: null, memberIds: [], displayName: project.identification, isProjectBar: true }] : [])
+    return {
+      id: project.id, kind: 'project', project, label: project.identification || 'Projeto sem identificação',
+      secondary: [...(project.localities || []), `${project.revision != null ? `rev. ${project.revision}` : ''}`].filter(Boolean).join(' · '),
+      allocations: main, children: legacyFlat ? [] : projectAllocations.map((allocation) => ({ id: `allocation-${allocation.id}`, kind: 'child', project, label: allocation.displayName || (allocation.resourceType === 'TEAM' ? 'Equipe não identificada' : 'Funcionário não identificado'), secondary: allocation.periodMode === 'INHERITED' ? 'Período herdado' : 'Período personalizado', allocations: [allocation], transports: [], unavailability: [] })),
+      hasNoResources: projectAllocations.length === 0, transports: [], unavailability: [],
+    }
+  })
 }
 
 function pushGrouped(map, key, value) { if (key == null) return; const values = map.get(key) || []; values.push(value); map.set(key, values) }
@@ -329,6 +363,7 @@ function safeGeometry(startDate, endDate, from, to, dayWidth) {
 }
 
 function hasConflict(allocation, issues) {
+  if (allocation.isProjectBar) return issues.some((issue) => issue.severity === 'ALERT' && issue.projectId === allocation.projectId)
   return issues.some((issue) => issue.severity === 'ALERT' && (
     issue.id === allocation.id ||
     issue.allocationId === allocation.id ||
@@ -337,6 +372,38 @@ function hasConflict(allocation, issues) {
     issue.relatedIds?.includes(allocation.id) ||
     (issue.projectId === allocation.projectId && issue.resourceId === allocation.resourceId)
   ))
+}
+
+function TimelineContextMenu({ menu, onClose, onEdit, onDeleteProject, onRemoveAllocation }) {
+  const ref = useRef(null)
+  const project = menu.item?.project || menu.item
+  const allocation = menu.item?.allocation
+  const isProject = !allocation
+  useEffect(() => {
+    ref.current?.querySelector('button')?.focus()
+    const outside = (event) => { if (ref.current && !ref.current.contains(event.target)) onClose() }
+    const escape = (event) => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
+  }, [onClose])
+  const action = (handler) => (event) => { event.preventDefault(); handler?.() }
+  const openModule = (hash) => { window.location.hash = hash; onClose() }
+  const content = <div ref={ref} className="timeline-context-menu" role="menu" aria-label={isProject ? `Ações de ${project.identification || 'projeto'}` : `Ações de ${allocation.displayName || 'participação'}`} style={{ left: menu.x, top: menu.y }}>
+    {isProject ? <>
+      <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconEdit size={16} />Editar projeto</button>
+      <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconUsers size={16} />Adicionar equipe</button>
+      <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconUserPlus size={16} />Adicionar funcionário</button>
+      <button type="button" role="menuitem" onClick={() => openModule('#projects')}><IconExternalLink size={16} />Abrir em Projetos</button>
+      <button type="button" role="menuitem" className="is-danger" onClick={action(() => onDeleteProject?.(project))}><IconTrash size={16} />Excluir projeto</button>
+    </> : <>
+      <button type="button" role="menuitem" onClick={action(() => onEdit?.(allocation))}><IconEdit size={16} />Editar participação</button>
+      <button type="button" role="menuitem" onClick={action(() => onEdit?.(allocation))}><IconCalendarEvent size={16} />Alterar período</button>
+      <button type="button" role="menuitem" onClick={() => openModule(allocation.resourceType === 'TEAM' ? '#teams' : '#employees')}><IconExternalLink size={16} />Abrir em {allocation.resourceType === 'TEAM' ? 'Equipes' : 'Funcionários'}</button>
+      <button type="button" role="menuitem" className="is-danger" onClick={action(() => onRemoveAllocation?.(allocation))}><IconTrash size={16} />Remover participação</button>
+    </>}
+  </div>
+  return createPortal(content, document.body)
 }
 
 function projectColor(id) {

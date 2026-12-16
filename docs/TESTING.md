@@ -500,6 +500,10 @@ O cenário integrado final está em `tests/distributed/run-operational-acceptanc
 
 Para validação manual: `docker compose up --build` na raiz e abrir `http://localhost:5173`. Verificar Planejamento e Projetos em 1920×1080, 1440×900, 1366×768 e 1024×768: criar sem recursos, múltiplas equipes, funcionário individual, editar, excluir logicamente, observar estados pendentes e confirmar atualização da timeline. A validação visual em navegador não foi executada neste ambiente.
 
+## Etapa 37.5 — cobertura da timeline hierárquica
+
+A suíte frontend cobre barra principal por projeto, projeto sem recursos, estado recolhido, expansão/recolhimento, menu contextual, Escape, associação de conflitos e preservação do fallback para fixtures sem datas cadastrais. O fallback existe apenas para respostas antigas/incompletas; o contrato atual fornece as datas cadastrais do projeto. Sticky, clipping, portal e rolagem exigem validação em navegador real; jsdom comprova semântica, interação e transformação dos dados.
+
 ### Aceitação final da Etapa 37.4
 
 Executado com Docker socket montado e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50, todos sem erro ou falha. O frontend passou 53/53 testes e `npm run build`. `docker compose config --quiet`, build Docker relevante e `git diff --check` também foram executados com sucesso.

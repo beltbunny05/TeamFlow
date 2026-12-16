@@ -46,7 +46,7 @@ export async function updateDirectAllocation(allocationId, payload, options = {}
 }
 
 export async function deleteDirectAllocation(allocationId, options = {}) {
-  return request(PLANNING_API_URL, `/planning/direct/allocations/${allocationId}`, { method: 'DELETE', headers: headers(options) })
+  return request(PLANNING_API_URL, `/planning/direct/allocations/${allocationId}`, { method: 'DELETE', headers: headers(options), body: JSON.stringify(options.body || { expectedRevision: options.revision }) })
 }
 
 export async function createDirectTransport(payload, options = {}) {

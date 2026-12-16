@@ -296,6 +296,12 @@ Este plano permanece como histórico da construção visual das etapas 36.1–36
 ### Encerramento da Etapa 37.4
 
 A transição para criação, edição e exclusão lógica diretas foi validada manualmente e por regressão automatizada. Permanecem preservados os contratos backend legados e os dados históricos. A próxima etapa deverá tratar somente as capacidades hierárquicas e contextuais explicitamente reservadas no roadmap.
+
+## Etapa 37.5 — timeline hierárquica e menus contextuais
+
+Implementada sobre o `TimelineView` compartilhado. Na visão Projetos, cada projeto possui barra principal baseada em `plannedStartDate`/`plannedEndDate`, inclusive sem recursos; participações aparecem em linhas subordinadas e os projetos iniciam recolhidos. O agrupamento usa índices por projeto, equipe e funcionário em `O(A)` para `A` alocações, sem alterar datas, snapshots, `periodMode` ou diagnósticos.
+
+Menus contextuais usam portal para evitar clipping pelo track, mantêm um único menu aberto, fecham por Escape/clique externo e restauram foco. As ações disponíveis são apenas as suportadas: edição/adicionar recursos, exclusão lógica, edição de participação, alteração de período, abertura do módulo e remoção de participação. Resolução de conflitos, drag-and-drop, resize e seleção coletiva continuam fora da etapa.
 # Nota de transição backend — Etapa 37.3.3
 
 O backend operacional foi aceito para consumo pela Etapa 37.4. O frontend deverá usar `POST /planning/projects`, `PUT/DELETE/restore /planning/projects/{id}`, as operações diretas existentes e `GET /planning/timeline`. Deve consultar operações por `operationId` ou `Idempotency-Key` após `202`, distinguir `SAVED_WITH_CONFLICTS`/`SAVED_WITH_INCOMPLETE_EVALUATION` de erro estrutural e nunca inferir disponibilidade a partir de listas incompletas. A remoção da UI legada de propostas permanece uma etapa posterior autorizada separadamente.

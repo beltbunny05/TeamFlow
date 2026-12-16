@@ -35,7 +35,7 @@ O Planning Service é o agregador de leitura: Planning fornece compromissos, tra
 
 Parâmetros obrigatórios: `from` e `to` no formato ISO `yyyy-MM-dd`, com limites inclusivos e `to >= from`. Parâmetro opcional: `proposalId`. Sem `proposalId`, `source` é `CONFIRMED` e somente o planejamento confirmado é retornado. Com `proposalId`, `source` é `PROPOSAL`, o metadata da proposta é retornado e os itens da proposta ficam em `proposalAllocations`/`proposalTransports`; propostas DRAFT não são combinadas implicitamente.
 
-Os arrays `allocations` e `proposalAllocations` são as fontes canônicas dos compromissos. As visões `projects`, `teams` e `employees` referenciam os mesmos identificadores por `allocationIds` e `proposalAllocationIds`. `memberIds` de alocações confirmadas vem do snapshot persistido. Para um item de proposta de equipe, os integrantes atuais são apenas uma referência de leitura e não substituem o snapshot histórico.
+Os arrays `allocations` e `proposalAllocations` são as fontes canônicas dos compromissos. As visões `projects`, `teams` e `employees` referenciam os mesmos identificadores por `allocationIds` e `proposalAllocationIds`. Cada projeto também fornece `plannedStartDate`, `plannedEndDate` e `revision`; esses campos são a fonte da barra principal e não devem ser derivados das alocações. Alocações confirmadas fornecem ainda `revision`, necessária para ações diretas de edição/remoção. `memberIds` de alocações confirmadas vem do snapshot persistido. Para um item de proposta de equipe, os integrantes atuais são apenas uma referência de leitura e não substituem o snapshot histórico.
 
 Exemplo correspondente ao contrato real:
 

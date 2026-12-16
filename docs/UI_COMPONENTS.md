@@ -55,6 +55,10 @@ As chaves das linhas combinam a visão com o identificador estável do recurso. 
 
 As três visões estão implementadas em leitura. Drag-and-drop, resize de alocações, seleção múltipla, rascunhos, histórico, painel definitivo de conflitos e edição permanecem pendentes.
 
+### Timeline hierárquica — Etapa 37.5
+
+`TimelineView` continua compartilhando calendário, grid, barras e diagnósticos. `buildRows` cria uma linha principal por projeto e linhas filhas por participação, usando identidades do contrato. A barra principal usa o período cadastral real; projetos sem recursos exibem pendência âmbar. `TimelineContextMenu` é renderizado em portal e possui foco, Escape, clique externo e ações conectadas aos fluxos existentes. Não oferece resolução de conflitos antes das etapas 37.9/37.10.
+
 ## Execução
 
 ```bash
