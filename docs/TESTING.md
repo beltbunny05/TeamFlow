@@ -507,3 +507,5 @@ Executado com Docker socket montado e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.
 Os cenários distribuídos A–I foram executados por `tests/distributed/run-saga-acceptance.sh`; J–R por `tests/distributed/run-coordinated-acceptance.py`. Ambos utilizaram Project/Team/Planning reais, PostgreSQL isolado, proxy de falhas e duas instâncias do Planning. Todos foram registrados como APROVADO em `tests/distributed/results/operations.ndjson` e `coordinated-1797358382.ndjson`.
 
 O cenário I/R terminou em `RECOVERY_REQUIRED` por revisão obsoleta, preservando a alteração posterior; isso é o resultado esperado, não uma falha. Durante o teardown do Testcontainers foram observados avisos de validação de conexões Hikari fechadas e espera do Surefire; os relatórios finais permaneceram verdes. A validação visual manual foi confirmada pelo usuário nesta etapa.
+
+Reexecução de encerramento em 16/12/2026: A–I aprovados no run `1797440245` e J–R aprovados no run `1797440299`. O preflight CORS autorizou `If-Match` para `http://localhost:5173` e rejeitou `http://evil.example` com HTTP 403. A consulta real de timeline não encontrou alocações incompletas de `periodMode`.
