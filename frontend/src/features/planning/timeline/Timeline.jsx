@@ -228,10 +228,12 @@ function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthCh
 function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, expanded, onToggle, onAllocationClick, onContextMenu }) {
   const positioned = layoutAllocations(row.allocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
+  const projectBarVisible = positioned.items.some(({ allocation }) => allocation.isProjectBar)
+  const showColumnConflict = row.kind === 'project' && row.hasConflict && !projectBarVisible
   return <div className="timeline-row" style={{ '--timeline-row-height': `${rowHeight}px` }}>
     <div className={`timeline-resource-cell ${row.kind === 'child' ? 'is-child-resource' : ''}`}>
-      <strong>{row.kind === 'project' && <button className="timeline-expand-button" type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} recursos`} aria-expanded={expanded} onClick={onToggle}>{expanded ? <IconChevronDown size={15} /> : <IconChevronDown className="is-collapsed" size={15} />}</button>}{row.kind === 'child' && <span className="timeline-child-marker" aria-hidden="true">↳</span>}{row.label}</strong>
-      {row.secondary && <span>{row.secondary}</span>}
+      <strong>{row.kind === 'project' && row.canExpand && <button className="timeline-expand-button" type="button" aria-label={`${expanded ? 'Recolher' : 'Expandir'} recursos`} aria-expanded={expanded} onClick={onToggle}>{expanded ? <IconChevronDown size={15} /> : <IconChevronDown className="is-collapsed" size={15} />}</button>}{row.kind === 'child' && <span className="timeline-child-marker" aria-hidden="true">↳</span>}<span className="timeline-resource-label" tabIndex={row.tooltip ? 0 : undefined} title={row.tooltip || undefined} aria-label={row.tooltip ? `${row.label}. ${row.tooltip}` : undefined}>{row.label}</span>{showColumnConflict && <IconAlertTriangle className="timeline-row-conflict" size={13} aria-label="Conflito no projeto" />}</strong>
+      {row.secondary && <span className="timeline-resource-summary">{row.secondary}</span>}
       {row.unavailability?.map((item) => <span className="timeline-unavailability-label" key={`${item.startDate}-${item.endDate}`}>Indisponível: {item.startDate} → {item.endDate}</span>)}
       {row.kind === 'project' && row.hasNoResources && <span className="timeline-pending-label"><IconAlertTriangle size={12} /> Sem recursos associados</span>}
       {row.allocations.length === 0 && row.kind !== 'project' && <span className="timeline-muted">Sem alocação no período</span>}
@@ -313,6 +315,7 @@ function buildRows(view, data) {
   const byProject = new Map()
   const byTeam = new Map()
   const byEmployee = new Map()
+  const conflictProjects = new Set((data?.issues || []).filter((issue) => issue.severity === 'ALERT').map((issue) => issue.projectId).filter(Boolean))
   allocations.forEach((allocation) => {
     pushGrouped(byProject, allocation.projectId, allocation)
     if (allocation.resourceType === 'TEAM') {
@@ -326,6 +329,7 @@ function buildRows(view, data) {
     id: team.id,
     label: team.identification || 'Equipe sem identificação',
     secondary: `${team.employeeIds?.length || 0} integrantes`,
+    tooltip: `${team.employeeIds?.length || 0} integrantes`,
     allocations: (byTeam.get(team.id) || []).map((allocation) => ({ ...allocation, displayName: projectNames.get(allocation.projectId) || 'Projeto não identificado' })),
     transports: (data.transports || []).filter((transport) => transport.resourceType === 'TEAM' && transport.resourceId === team.id),
     unavailability: [],
@@ -334,6 +338,7 @@ function buildRows(view, data) {
     id: employee.id,
     label: employee.identification || 'Funcionário sem identificação',
     secondary: [employee.primaryRole, employee.initialLocation].filter(Boolean).join(' · '),
+    tooltip: [employee.primaryRole, employee.initialLocation].filter(Boolean).join(' · '),
     allocations: (byEmployee.get(employee.id) || []).map((allocation) => ({ ...allocation, displayName: projectNames.get(allocation.projectId) || 'Projeto não identificado' })),
     transports: (data.transports || []).filter((transport) => transport.resourceType === 'EMPLOYEE' && transport.resourceId === employee.id),
     unavailability: employee.unavailability || [],
@@ -348,9 +353,13 @@ function buildRows(view, data) {
     const main = legacyFlat ? projectAllocations : (mainStart && mainEnd ? [{ id: `project-${project.id}`, projectId: project.id, resourceType: 'PROJECT', resourceId: project.id, startDate: mainStart, endDate: mainEnd, status: 'CONFIRMED', periodMode: null, memberIds: [], displayName: project.identification, isProjectBar: true }] : [])
     return {
       id: project.id, kind: 'project', project, label: project.identification || 'Projeto sem identificação',
-      secondary: [...(project.localities || []), `${project.revision != null ? `rev. ${project.revision}` : ''}`].filter(Boolean).join(' · '),
-      allocations: main, children: legacyFlat ? [] : projectAllocations.map((allocation) => ({ id: `allocation-${allocation.id}`, kind: 'child', project, label: allocation.displayName || (allocation.resourceType === 'TEAM' ? 'Equipe não identificada' : 'Funcionário não identificado'), secondary: allocation.periodMode === 'INHERITED' ? 'Período herdado' : 'Período personalizado', allocations: [allocation], transports: [], unavailability: [] })),
-      hasNoResources: projectAllocations.length === 0, transports: [], unavailability: [],
+      secondary: (project.localities || []).join(' · '),
+      tooltip: (project.localities || []).join(' · '),
+      allocations: main,
+      children: legacyFlat ? [] : projectAllocations.map((allocation) => ({ id: `allocation-${allocation.id}`, kind: 'child', project, label: allocation.displayName || (allocation.resourceType === 'TEAM' ? 'Equipe não identificada' : 'Funcionário não identificado'), secondary: allocation.periodMode === 'INHERITED' ? 'Período herdado' : 'Período personalizado', tooltip: allocation.periodMode === 'INHERITED' ? 'Período herdado do projeto' : 'Período personalizado da participação', allocations: [allocation], transports: [], unavailability: [] })),
+      canExpand: projectAllocations.length > 0 || (project.allocationIds || []).length > 0,
+      hasConflict: conflictProjects.has(project.id),
+      hasNoResources: (project.allocationIds || []).length === 0 && projectAllocations.length === 0, transports: [], unavailability: [],
     }
   })
 }

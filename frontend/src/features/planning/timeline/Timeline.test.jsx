@@ -131,6 +131,24 @@ describe('estrutura visual da timeline', () => {
     expect(screen.getByText('Sem recursos associados')).toBeInTheDocument()
     expect(document.querySelector('.timeline-allocation.is-project-bar')).toBeInTheDocument()
     expect(document.querySelector('.timeline-allocation.is-conflict')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expandir recursos' })).not.toBeInTheDocument()
+  })
+
+  it('remove revisão técnica da identificação e mantém localidade no tooltip acessível', () => {
+    const project = { ...data().projects[0], revision: 7, localities: ['São Paulo'] }
+    render(<TimelineView data={data({ projects: [project] })} timezone="UTC" />)
+
+    const label = screen.getByText('Projeto Alfa')
+    expect(label).not.toHaveTextContent('rev. 7')
+    expect(label).toHaveAttribute('title', 'São Paulo')
+  })
+
+  it('indica conflito na coluna quando a barra cadastral está fora do período visível', () => {
+    const project = { ...data().projects[0], plannedStartDate: '2027-02-01', plannedEndDate: '2027-02-03' }
+    render(<TimelineView data={data({ projects: [project], issues: [{ id: 'issue-1', severity: 'ALERT', type: 'OVERLAPPING_ALLOCATION', message: 'Conflito', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'DIRECT' }] })} timezone="UTC" />)
+
+    expect(document.querySelector('.timeline-allocation.is-project-bar')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Conflito no projeto')).toBeInTheDocument()
   })
 
   it('abre menu contextual por projeto e fecha com Escape', () => {
