@@ -121,7 +121,7 @@ async function fetchTimeline({ from, to }, signal) {
   return request(PLANNING_API_URL, `/planning/timeline?${query.toString()}`, { signal })
 }
 
-export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initialContext = null, onAllocationClick, onProjectDelete, onAllocationRemove }) {
+export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initialContext = null, onAllocationClick, onProjectDelete, onAllocationRemove, onTimelineMutation }) {
   const initialRange = initialContext?.from && initialContext?.to ? { from: initialContext.from, to: initialContext.to } : currentMonthRange()
   const [range, setRange] = useState(initialRange)
   const [scale, setScale] = useState(() => initialContext?.scale || PERIOD_SCALES.MONTHLY)
@@ -216,7 +216,7 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initial
     <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} scale={scale} onScaleChange={changeScale} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToday} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} customRange={customRange} onCustomRangeChange={updateCustomRange} customRangeError={customRangeError} searchQuery={searchQuery} onSearchChange={setSearchQuery} filters={filters} filtersOpen={filtersOpen} onFiltersToggle={() => setFiltersOpen((value) => !value)} onFilterChange={(key) => setFilters((current) => ({ ...current, [key]: !current[key] }))} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} scale={scale} customRange={customRangeError ? { startDate: range.from, endDate: range.to } : customRange} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} expandedProjects={expandedProjects} onExpandedProjectsChange={setExpandedProjects} searchQuery={searchQuery} filters={filters} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} onNavigateEntity={navigateToEntity} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} scale={scale} customRange={customRangeError ? { startDate: range.from, endDate: range.to } : customRange} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} expandedProjects={expandedProjects} onExpandedProjectsChange={setExpandedProjects} searchQuery={searchQuery} filters={filters} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} onNavigateEntity={navigateToEntity} onTimelineMutation={onTimelineMutation} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
@@ -244,7 +244,7 @@ export function TimelineControls({ view = 'projects', onViewChange, preferences,
   </div>
 }
 
-export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, scale = PERIOD_SCALES.MONTHLY, customRange, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, expandedProjects: controlledExpandedProjects, onExpandedProjectsChange, searchQuery = '', filters = {}, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove, onNavigateEntity }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, scale = PERIOD_SCALES.MONTHLY, customRange, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, expandedProjects: controlledExpandedProjects, onExpandedProjectsChange, searchQuery = '', filters = {}, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove, onNavigateEntity, onTimelineMutation }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
@@ -260,6 +260,12 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, sca
   const expandedProjects = controlledExpandedProjects || localExpandedProjects
   const setExpandedProjects = onExpandedProjectsChange || setLocalExpandedProjects
   const [contextMenu, setContextMenu] = useState(null)
+  const [selectedKeys, setSelectedKeys] = useState(() => new Set())
+  const [interaction, setInteraction] = useState(null)
+  const [mutationState, setMutationState] = useState(null)
+  const interactionRef = useRef(null)
+  const suppressClickRef = useRef(false)
+  const autoScrollRef = useRef(null)
   const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
   const lastPositionToken = useRef(null)
   const handleAllocationClick = (allocation) => onAllocationClick?.(allocation, data)
@@ -268,6 +274,102 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, sca
     const rect = target.getBoundingClientRect()
     setContextMenu({ item, x: Math.min(rect.left, window.innerWidth - 280), y: Math.min(rect.bottom + 6, window.innerHeight - 260), target })
   }
+  const targetDescriptors = useMemo(() => rowData.flatMap((row) => [
+    ...(row.kind === 'project' && row.project ? [{ kind: 'project', id: row.project.id, project: row.project }] : []),
+    ...(row.allocations || []).filter((allocation) => !allocation.isProjectBar).map((allocation) => ({ kind: 'allocation', id: allocation.id, allocation, projectId: allocation.projectId })),
+    ...(row.children || []).flatMap((child) => (child.allocations || []).map((allocation) => ({ kind: 'allocation', id: allocation.id, allocation, projectId: allocation.projectId }))),
+  ]), [rowData])
+  const selectionKey = (target) => `${target.kind}:${target.id}`
+  const handleSelection = (target, row, event) => {
+    const key = selectionKey(target)
+    setSelectedKeys((current) => {
+      const next = new Set(current)
+      if (event.metaKey || event.ctrlKey) {
+        const siblings = (row.allocations || []).filter((allocation) => !allocation.isProjectBar).map((allocation) => ({ kind: 'allocation', id: allocation.id }))
+        const index = siblings.findIndex((item) => item.id === target.id)
+        const anchor = [...current].map((value) => value.split(':')).find(([kind]) => kind === 'allocation')
+        const anchorIndex = siblings.findIndex((item) => item.id === anchor?.[1])
+        if (index >= 0 && anchorIndex >= 0) siblings.slice(Math.min(index, anchorIndex), Math.max(index, anchorIndex) + 1).forEach((item) => next.add(selectionKey(item)))
+        else next.add(key)
+      } else if (event.shiftKey) {
+        next.has(key) ? next.delete(key) : next.add(key)
+      }
+      return next
+    })
+  }
+  const targetsForInteraction = (target) => {
+    const keys = selectedKeys.size ? new Set(selectedKeys) : new Set([selectionKey(target)])
+    if (!keys.has(selectionKey(target))) keys.add(selectionKey(target))
+    return targetDescriptors.filter((item) => keys.has(selectionKey(item)))
+  }
+  const startInteraction = (target, event, side = 'move') => {
+    if (event.button !== 0 || mutationState === 'saving') return
+    const targets = targetsForInteraction(target)
+    const scrollLeft = scrollRef?.current?.scrollLeft || 0
+    const next = { mode: side === 'move' ? 'move' : 'resize', resizeEdge: side, target, targets, startX: event.clientX, pointerX: event.clientX, startScrollLeft: scrollLeft, deltaDays: 0, started: false, preview: null }
+    interactionRef.current = next
+    setInteraction(next)
+  }
+  const updateInteraction = (event) => {
+    const current = interactionRef.current
+    if (!current) return
+    const scrollLeft = scrollRef?.current?.scrollLeft || 0
+    const deltaX = event.clientX - current.startX + scrollLeft - current.startScrollLeft
+    if (!current.started && Math.abs(deltaX) < 4) return
+    event.preventDefault()
+    const deltaDays = Math.round(deltaX / dayWidth)
+    const next = { ...current, started: true, pointerX: event.clientX, deltaDays }
+    interactionRef.current = next
+    setInteraction(next)
+    const bounds = scrollRef?.current?.getBoundingClientRect()
+    const nearEdge = bounds && scrollRef.current && (event.clientX < bounds.left + 32 || event.clientX > bounds.right - 32)
+    if (nearEdge && !autoScrollRef.current) {
+      autoScrollRef.current = window.setInterval(() => {
+        const active = interactionRef.current
+        const currentBounds = scrollRef.current?.getBoundingClientRect()
+        if (!active || !currentBounds || !scrollRef.current) return
+        scrollRef.current.scrollLeft += active.pointerX < currentBounds.left + 32 ? -18 : 18
+        updateInteraction({ clientX: active.pointerX, preventDefault: () => {} })
+      }, 40)
+    } else if (!nearEdge && autoScrollRef.current) {
+      window.clearInterval(autoScrollRef.current); autoScrollRef.current = null
+    }
+  }
+  const finishInteraction = async () => {
+    const current = interactionRef.current
+    if (!current) return
+    if (autoScrollRef.current) { window.clearInterval(autoScrollRef.current); autoScrollRef.current = null }
+    interactionRef.current = null
+    setInteraction(null)
+    if (!current.started || !current.deltaDays && current.mode === 'move') return
+    suppressClickRef.current = true
+    const commands = mutationCommands(current)
+    if (!commands.length || !onTimelineMutation) return
+    setMutationState('saving')
+    try { await onTimelineMutation(commands); setMutationState('saved') } catch { setMutationState('error') } finally { window.setTimeout(() => setMutationState(null), 1200) }
+  }
+  const cancelInteraction = () => { interactionRef.current = null; setInteraction(null); if (autoScrollRef.current) { window.clearInterval(autoScrollRef.current); autoScrollRef.current = null } }
+  const previewFor = (allocation, row) => previewAllocation(allocation, row, interaction)
+  const handleBarClick = (item, row, target, event) => {
+    const descriptor = item.isProjectBar ? { kind: 'project', id: row.project.id, project: row.project } : { kind: 'allocation', id: item.id, allocation: item, projectId: item.projectId }
+    if (event.shiftKey || event.metaKey || event.ctrlKey) { event.preventDefault(); handleSelection(descriptor, row, event); return }
+    if (suppressClickRef.current) { suppressClickRef.current = false; return }
+    const canOpenContextMenu = onProjectDelete || onAllocationRemove || onTimelineMutation
+    if (item.isProjectBar && canOpenContextMenu) handleContextMenu(row.project, target)
+    else if (canOpenContextMenu) handleContextMenu({ allocation: item, project: row.project }, target)
+    else handleAllocationClick(item)
+  }
+  useEffect(() => {
+    if (!interaction) return undefined
+    const move = (event) => updateInteraction(event)
+    const up = () => finishInteraction()
+    const escape = (event) => { if (event.key === 'Escape') { event.preventDefault(); cancelInteraction() } }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up, { once: true })
+    window.addEventListener('keydown', escape)
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', escape) }
+  })
+  useEffect(() => () => { if (autoScrollRef.current) window.clearInterval(autoScrollRef.current) }, [])
   useEffect(() => {
     setExpandedProjects((current) => {
       const ids = new Set(rowData.filter((row) => row.kind === 'project').map((row) => row.id))
@@ -302,18 +404,21 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, sca
     <div ref={scrollRef} className="timeline-scroll" role="region" aria-label="Timeline de projetos" tabIndex="0">
       <div className="timeline-canvas" style={gridStyle}>
         <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
-        <div className="timeline-body">
+        <div className="timeline-body" onClick={(event) => { if (!event.target.closest('.timeline-allocation') && !event.target.closest('.timeline-expand-button')) setSelectedKeys(new Set()) }}>
           {view === 'projects' && transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
           {visibleRows.flatMap((row) => {
             const rows = [row]
             if (view === 'projects' && row.kind === 'project' && expandedProjects.has(row.id)) rows.push(...row.children)
             return rows
-          }).map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} expanded={row.kind === 'project' && expandedProjects.has(row.id)} onToggle={() => setExpandedProjects((current) => { const next = new Set(current); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next })} onAllocationClick={handleAllocationClick} onContextMenu={(onProjectDelete || onAllocationRemove) ? handleContextMenu : undefined} />)}
+          }).map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} expanded={row.kind === 'project' && expandedProjects.has(row.id)} selectedKeys={selectedKeys} previewFor={previewFor} onToggle={() => setExpandedProjects((current) => { const next = new Set(current); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next })} onBarPointerDown={(item, event, side) => startInteraction(item.isProjectBar ? { kind: 'project', id: row.project.id, project: row.project } : { kind: 'allocation', id: item.id, allocation: item, projectId: item.projectId }, event, side)} onBarClick={(item, target, event) => handleBarClick(item, row, target, event)} onContextMenu={(onProjectDelete || onAllocationRemove || onTimelineMutation) ? handleContextMenu : undefined} />)}
           {visibleRows.length === 0 && <EmptyTimelineRow label={searchQuery || Object.values(filters).some(Boolean) ? 'resultado' : { projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
           {visibleRows.length > 0 && <TimelineFillerRow />}
         </div>
       </div>
     </div>
+    {selectedKeys.size > 0 && <div className="timeline-selection-status" role="status"><strong>{selectedKeys.size} selecionado(s)</strong><Button variant="ghost" onClick={() => setSelectedKeys(new Set())}>Limpar seleção</Button></div>}
+    {mutationState === 'saving' && <p className="timeline-mutation-status" role="status">Salvando alteração da timeline…</p>}
+    {mutationState === 'error' && <p className="timeline-mutation-status is-error" role="alert">A alteração não foi confirmada. A timeline será reconciliada.</p>}
     {contextMenu && <TimelineContextMenu menu={contextMenu} navigationContext={{ from, to, view, scale, customRange, density, dayWidth, resourceWidth, expanded: [...expandedProjects], scrollLeft: scrollRef?.current?.scrollLeft || 0, scrollTop: scrollRef?.current?.scrollTop || 0 }} onNavigateEntity={onNavigateEntity} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
     <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · operação direta · timezone de referência: {timezone}</p>
   </div>
@@ -329,8 +434,9 @@ function TimelineHeader({ days, periods, today, resourceWidth, onResourceWidthCh
   </div>
 }
 
-function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, expanded, onToggle, onAllocationClick, onContextMenu }) {
-  const positioned = layoutAllocations(row.allocations, from, to, dayWidth)
+function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, expanded, selectedKeys, previewFor, onToggle, onBarPointerDown, onBarClick, onContextMenu }) {
+  const displayedAllocations = row.allocations.map((allocation) => previewFor?.(allocation, row) || allocation)
+  const positioned = layoutAllocations(displayedAllocations, from, to, dayWidth)
   const rowHeight = Math.max(density.rowHeight, positioned.lanes * density.barHeight + density.padding * 2)
   const projectBarVisible = positioned.items.some(({ allocation }) => allocation.isProjectBar)
   const showColumnConflict = row.kind === 'project' && row.hasConflict && !projectBarVisible
@@ -346,7 +452,12 @@ function TimelineRow({ row, issues, from, to, today, density, dayWidth, view, ex
       {todayWithin(today, from, to) && <div className="timeline-today-line" style={{ left: dateToX(today, { originDate: from, dayWidth }) }} aria-hidden="true" />}
       {row.unavailability?.map((item) => <UnavailableBar key={`unavailable-${item.startDate}-${item.endDate}`} item={item} from={from} to={to} dayWidth={dayWidth} />)}
       {row.transports?.map((transport) => <TransportMarker key={transport.id} transport={transport} from={from} to={to} dayWidth={dayWidth} />)}
-      {positioned.items.map(({ allocation, geometry, lane }) => <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(allocation, issues)} pending={row.kind === 'project' && row.hasNoResources} density={density} displayName={allocation.displayName} onClick={(item, target) => { if (item.isProjectBar && onContextMenu) onContextMenu(row.project, target); else if (onContextMenu) onContextMenu({ allocation: item, project: row.project }, target); else onAllocationClick?.(item.isProjectBar ? (row.children?.[0]?.allocations?.[0] || item) : item) }} />)}
+      {positioned.items.map(({ allocation, geometry, lane }) => {
+        const original = row.allocations.find((item) => item.id === allocation.id) || allocation
+        const key = original.isProjectBar ? `project:${row.project?.id}` : `allocation:${original.id}`
+        const isPreview = original.startDate !== allocation.startDate || original.endDate !== allocation.endDate
+        return <AllocationBar key={`${view}-${allocation.id}`} allocation={allocation} geometry={geometry} lane={lane} conflict={hasConflict(original, issues)} pending={row.kind === 'project' && row.hasNoResources} density={density} displayName={allocation.displayName} selected={selectedKeys?.has(key)} preview={isPreview} onPointerDown={(item, event, side) => onBarPointerDown?.(original, event, side)} onClick={(item, target, event) => onBarClick?.(original, target, event)} />
+      })}
     </div>
   </div>
 }
@@ -369,12 +480,14 @@ function TransportRow({ transports, from, to, today, dayWidth }) {
   </div>
 }
 
-function AllocationBar({ allocation, geometry, lane, conflict, pending, density, displayName, onClick }) {
+function AllocationBar({ allocation, geometry, lane, conflict, pending, density, displayName, selected, preview, onPointerDown, onClick }) {
   const [surface, rail] = projectColor(allocation.projectId)
   const label = `${displayName || 'Compromisso'} · ${allocation.startDate} a ${allocation.endDate} · ${inclusiveDuration(allocation.startDate, allocation.endDate)} dias · ${translateStatus(allocation.status)}`
-  return <button type="button" className={`timeline-allocation ${allocation.isProjectBar ? 'is-project-bar' : ''} ${pending ? 'is-pending' : ''} ${conflict ? 'is-conflict' : ''}`} onClick={(event) => onClick?.(allocation, event.currentTarget)} title={label} aria-label={label} data-allocation-id={allocation.id} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
+  return <button type="button" className={`timeline-allocation ${allocation.isProjectBar ? 'is-project-bar' : ''} ${pending ? 'is-pending' : ''} ${conflict ? 'is-conflict' : ''} ${selected ? 'is-selected' : ''} ${preview ? 'is-preview' : ''}`} onPointerDown={(event) => onPointerDown?.(allocation, event, event.target.closest('[data-resize-handle]')?.dataset.resizeHandle || 'move')} onClick={(event) => onClick?.(allocation, event.currentTarget, event)} title={preview ? `${label} · prévia` : label} aria-label={label} data-allocation-id={allocation.id} style={{ left: geometry.x, width: geometry.width, top: density.padding + lane * density.barHeight, '--allocation-surface': surface, '--allocation-rail': rail, '--timeline-bar-height': `${density.barHeight}px` }}>
     <span className="timeline-allocation-rail" aria-hidden="true" />
-    <span className="timeline-allocation-content">{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span></span>
+    <span className="timeline-allocation-content">{conflict && <IconAlertTriangle size={13} aria-label="Conflito" />}<span>{displayName || translateStatus(allocation.status)}</span>{preview && <small className="timeline-preview-dates">{allocation.startDate} → {allocation.endDate}</small>}</span>
+    <span className="timeline-resize-handle is-start" data-resize-handle="resize-start" aria-hidden="true" />
+    <span className="timeline-resize-handle is-end" data-resize-handle="resize-end" aria-hidden="true" />
   </button>
 }
 
@@ -494,6 +607,48 @@ function hasConflictForAllocation(allocation, issues) {
 
 function safeGeometry(startDate, endDate, from, to, dayWidth) {
   try { return dateToGeometry(startDate, endDate, { originDate: from, dayWidth, visibleStartDate: from, visibleEndDate: to }) } catch { return null }
+}
+
+function previewAllocation(allocation, row, interaction) {
+  if (!interaction?.started || !interaction.deltaDays) return null
+  const projectTarget = interaction.targets.find((target) => target.kind === 'project' && target.id === row.project?.id)
+  const directTarget = interaction.targets.find((target) => target.kind === 'allocation' && target.id === allocation.id)
+  if (!projectTarget && !directTarget) return null
+  if (projectTarget) {
+    if (interaction.mode === 'move') return { ...allocation, startDate: addDays(allocation.startDate, interaction.deltaDays), endDate: addDays(allocation.endDate, interaction.deltaDays) }
+    if (allocation.isProjectBar || allocation.periodMode === 'INHERITED') return { ...allocation, ...resizeDates(allocation.startDate, allocation.endDate, interaction.deltaDays, interaction.resizeEdge) }
+    return null
+  }
+  return { ...allocation, ...(interaction.mode === 'move' ? { startDate: addDays(allocation.startDate, interaction.deltaDays), endDate: addDays(allocation.endDate, interaction.deltaDays) } : resizeDates(allocation.startDate, allocation.endDate, interaction.deltaDays, interaction.resizeEdge)) }
+}
+
+function mutationCommands(interaction) {
+  const commands = []
+  const projectIds = new Set(interaction.targets.filter((target) => target.kind === 'project').map((target) => target.id))
+  const seen = new Set()
+  interaction.targets.forEach((target) => {
+    if (target.kind === 'project') {
+      if (!target.project?.plannedStartDate || !target.project?.plannedEndDate || target.project.revision == null) return
+      const dates = interaction.mode === 'move'
+        ? { startDate: addDays(target.project.plannedStartDate, interaction.deltaDays), endDate: addDays(target.project.plannedEndDate, interaction.deltaDays) }
+        : resizeDates(target.project.plannedStartDate, target.project.plannedEndDate, interaction.deltaDays, interaction.resizeEdge)
+      const key = `project:${target.id}`
+      if (!seen.has(key)) { commands.push({ kind: 'project', target: target.project, mode: interaction.mode === 'move' ? 'MOVE' : 'RESIZE', ...dates }); seen.add(key) }
+      return
+    }
+    if (projectIds.has(target.projectId) || target.allocation?.revision == null || seen.has(`allocation:${target.id}`)) return
+    const dates = interaction.mode === 'move'
+      ? { startDate: addDays(target.allocation.startDate, interaction.deltaDays), endDate: addDays(target.allocation.endDate, interaction.deltaDays) }
+      : resizeDates(target.allocation.startDate, target.allocation.endDate, interaction.deltaDays, interaction.resizeEdge)
+    commands.push({ kind: 'allocation', target: target.allocation, ...dates })
+    seen.add(`allocation:${target.id}`)
+  })
+  return commands.filter((command) => compareDates(command.endDate, command.startDate) >= 0)
+}
+
+function resizeDates(startDate, endDate, deltaDays, edge) {
+  if (edge === 'resize-start') return { startDate: compareDates(addDays(startDate, deltaDays), endDate) > 0 ? endDate : addDays(startDate, deltaDays), endDate }
+  return { startDate, endDate: compareDates(addDays(endDate, deltaDays), startDate) < 0 ? startDate : addDays(endDate, deltaDays) }
 }
 
 function hasConflict(allocation, issues) {

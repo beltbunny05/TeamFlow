@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createUnifiedProject, resolveOperation, waitForOperation } from './planningApi'
+import { createUnifiedProject, resolveOperation, updateDirectAllocation, updateUnifiedProject, waitForOperation } from './planningApi'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -8,6 +8,18 @@ describe('cliente REST operacional', () => {
     globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: async () => ({ persistenceStatus: 'SAVED' }) })
     await createUnifiedProject({ identification: 'Projeto', plannedStartDate: '2026-12-01', plannedEndDate: '2026-12-01', participations: [] }, { idempotencyKey: 'same-key' })
     expect(globalThis.fetch.mock.calls[0][1].headers['Idempotency-Key']).toBe('same-key')
+  })
+
+  it('envia revisão e idempotência nas operações de projeto e participação', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: async () => ({ persistenceStatus: 'SAVED_WITH_CONFLICTS' }) })
+    await updateUnifiedProject('project-1', { mode: 'MOVE', expectedProjectRevision: 4, plannedStartDate: '2027-03-05' }, { idempotencyKey: 'move-key', revision: 4 })
+    await updateDirectAllocation('allocation-1', { projectId: 'project-1', resourceType: 'TEAM', resourceId: 'team-1', startDate: '2027-03-05', endDate: '2027-03-06', periodMode: 'CUSTOM', expectedRevision: 7 }, { idempotencyKey: 'allocation-key' })
+    const projectRequest = globalThis.fetch.mock.calls[0][1]
+    const allocationRequest = globalThis.fetch.mock.calls[1][1]
+    expect(projectRequest.headers).toMatchObject({ 'Idempotency-Key': 'move-key', 'If-Match': '4' })
+    expect(JSON.parse(projectRequest.body)).toMatchObject({ mode: 'MOVE', expectedProjectRevision: 4 })
+    expect(allocationRequest.headers['Idempotency-Key']).toBe('allocation-key')
+    expect(JSON.parse(allocationRequest.body)).toMatchObject({ expectedRevision: 7, periodMode: 'CUSTOM' })
   })
 
   it('acompanha 202 até estado terminal', async () => {

@@ -73,6 +73,18 @@
 .timeline-allocation.is-project-bar { height: calc(var(--timeline-bar-height) + 2px); font-weight: var(--font-weight-bold); }
 .timeline-allocation.is-pending { border-color: var(--color-warning); color: var(--color-primary); background: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface)); }
 .timeline-allocation:hover, .timeline-allocation:focus-visible { z-index: var(--layer-conflict); box-shadow: var(--elevation-functional); transform: translateY(-4px); }
+.timeline-allocation.is-selected { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.timeline-allocation.is-preview { opacity: .82; box-shadow: var(--elevation-functional); }
+.timeline-allocation:active { cursor: grabbing; }
+.timeline-resize-handle { position: absolute; top: 0; bottom: 0; z-index: 1; width: 7px; opacity: 0; cursor: ew-resize; }
+.timeline-resize-handle.is-start { left: 0; }
+.timeline-resize-handle.is-end { right: 0; }
+.timeline-allocation:hover .timeline-resize-handle, .timeline-allocation:focus-visible .timeline-resize-handle, .timeline-allocation.is-preview .timeline-resize-handle { opacity: 1; background: color-mix(in srgb, var(--color-primary) 25%, transparent); }
+.timeline-preview-dates { margin-left: 6px; color: var(--color-primary); font-family: var(--font-mono); font-size: 9px; font-weight: var(--font-weight-medium); }
+.timeline-selection-status, .timeline-mutation-status { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border); color: var(--color-primary); background: var(--color-accent-soft); font-size: var(--font-size-xs); }
+.timeline-selection-status .ui-button { min-height: 24px; padding: 2px 6px; }
+.timeline-mutation-status { background: var(--color-surface-secondary); }
+.timeline-mutation-status.is-error { color: var(--color-conflict); background: var(--conflict-background); }
 .timeline-allocation.is-conflict:hover, .timeline-allocation.is-conflict:focus-visible { transform: translateY(calc(-4px + var(--conflict-overlap-offset))); }
 .timeline-unavailability { position: absolute; top: 0; bottom: 0; z-index: var(--layer-content); border-left: 2px solid var(--color-unavailable); background: rgb(107 114 128 / 14%); pointer-events: none; }
 .timeline-transport-row { min-height: 34px; --timeline-row-height: 34px; }

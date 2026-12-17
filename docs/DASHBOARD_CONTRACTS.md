@@ -167,3 +167,9 @@ O frontend usa uma única intenção no Planning Service: criação em `POST /pl
 Em `202 Accepted`, a interface exibe processamento e consulta `/planning/operations/{id}` ou `/planning/operations/by-key?key=...` até estado terminal. `COMPLETED` confirma, `COMPENSATED` não confirma a criação e `RECOVERY_REQUIRED` exige recuperação explícita. `SAVED_WITH_CONFLICTS`, `SAVED_WITH_PENDING` e `SAVED_WITH_INCOMPLETE_EVALUATION` são resultados persistidos e não erros estruturais.
 
 O agregado `GET /planning/timeline` inclui `periodMode` nas alocações confirmadas. Em edições coordenadas, o backend preserva o modo persistido quando o campo é omitido ou nulo para uma participação existente; uma participação nova sem modo segue o default de criação documentado. Isso evita converter silenciosamente `INHERITED` em `CUSTOM` durante retries ou payloads legados.
+
+### Consumo da Etapa 37.7
+
+O frontend usa os contratos existentes para interações da timeline: `PUT /planning/projects/{projectId}` com `mode: MOVE` ou `RESIZE`, `plannedStartDate`/`plannedEndDate`, `expectedProjectRevision`, `If-Match` e `Idempotency-Key`; e `PUT /planning/direct/allocations/{allocationId}` com projeto, recurso, período, `periodMode`, `expectedRevision` e `Idempotency-Key`. Não foi introduzido endpoint coletivo.
+
+Uma seleção coletiva é uma unidade lógica de interação no frontend, mas suas escritas são comandos individuais sequenciais. O cliente recarrega o agregado após a conclusão ou falha e informa sucessos parciais; isso não é apresentado como atomicidade distribuída. Projetos selecionados absorvem suas participações selecionadas para evitar movimentação duplicada. `202` continua dependendo de consulta da operação até estado terminal; `409` permanece obsolescência/rejeição e conflitos operacionais persistidos continuam sendo resultado de negócio, não falha estrutural.

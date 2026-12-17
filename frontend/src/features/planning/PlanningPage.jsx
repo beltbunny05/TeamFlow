@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog, Modal } from '../../components/ui/Overlay'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
-import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, deleteDirectAllocation, isPendingOperation, resolveOperation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
+import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, deleteDirectAllocation, isPendingOperation, resolveOperation, updateDirectAllocation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
 import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
@@ -107,6 +107,31 @@ export function PlanningPage({ initialContext = null }) {
       setTimelineRefreshKey((value) => value + 1)
     } catch (removeError) { setError(removeError.message) }
   }
+  const persistTimelineMutations = async (commands) => {
+    if (!commands?.length) return
+    setError(''); setSaveState('SAVING')
+    let completed = 0
+    let persistenceStatus = 'SAVED'
+    try {
+      for (const command of commands) {
+        const key = createIdempotencyKey(command.kind === 'project' ? 'timeline-project' : 'timeline-allocation')
+        const result = command.kind === 'project'
+          ? await updateUnifiedProject(command.target.id, { mode: command.mode, expectedProjectRevision: command.target.revision, plannedStartDate: command.startDate, plannedEndDate: command.endDate }, { idempotencyKey: key, revision: command.target.revision })
+          : await updateDirectAllocation(command.target.id, { projectId: command.target.projectId, resourceType: command.target.resourceType, resourceId: command.target.resourceId, startDate: command.startDate, endDate: command.endDate, periodMode: command.target.periodMode, expectedRevision: command.target.revision }, { idempotencyKey: key })
+        const finalResult = await resolveOperation(result, { idempotencyKey: key })
+        if (['FAILED', 'RECOVERY_REQUIRED', 'COMPENSATED'].includes(finalResult?.status)) throw new Error(finalResult.errorMessage || 'A operação de timeline exige recuperação.')
+        const resultStatus = finalResult?.persistenceStatus || finalResult?.result?.persistenceStatus
+        if (resultStatus) persistenceStatus = resultStatus
+        completed += 1
+      }
+      setSaveState(persistenceStatus); setTimelineRefreshKey((value) => value + 1)
+    } catch (mutationError) {
+      setTimelineRefreshKey((value) => value + 1)
+      const detail = completed ? ` ${completed} alteração(ões) foram confirmadas antes da falha.` : ''
+      setSaveState(null); setError(`${mutationError.message}.${detail}`)
+      throw mutationError
+    }
+  }
   const closeProjectModal = () => { if (saving) return; setProjectModalOpen(false); setProjectModalMode('create'); setProjectFormValue(null); setEditingProject(null) }
   const openModule = (hash) => { setCreateMenuOpen(false); window.location.hash = `${hash}?action=create` }
   const cancelClose = () => clearTimeout(createMenuCloseTimer.current)
@@ -115,7 +140,7 @@ export function PlanningPage({ initialContext = null }) {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} />
+    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} onTimelineMutation={persistTimelineMutations} />
     <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
     <ConfirmDialog open={Boolean(deleteTarget)} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteTarget(null)} onConfirm={removeProject} description={`O projeto “${deleteTarget?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`} />
   </section>

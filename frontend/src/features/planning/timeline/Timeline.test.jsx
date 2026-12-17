@@ -14,6 +14,13 @@ const data = (overrides = {}) => ({
   teams: [], employees: [], allocations: [allocation()], proposalAllocations: [], transports: [], proposalTransports: [], issues: [], ...overrides,
 })
 
+const interactiveData = () => data({
+  from: '2027-03-01', to: '2027-03-10',
+  projects: [{ id: 'project-1', identification: 'Projeto Alfa', plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-04', revision: 3, localities: [], allocationIds: ['allocation-1', 'allocation-2'], proposalAllocationIds: [] }],
+  teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: [], allocationIds: ['allocation-1', 'allocation-2'], proposalAllocationIds: [] }],
+  allocations: [allocation({ id: 'allocation-1', startDate: '2027-03-02', endDate: '2027-03-03', revision: 4 }), allocation({ id: 'allocation-2', startDate: '2027-03-05', endDate: '2027-03-06', revision: 5 })],
+})
+
 afterEach(cleanup)
 
 describe('estrutura visual da timeline', () => {
@@ -257,6 +264,59 @@ describe('estrutura visual da timeline', () => {
     fireEvent.change(screen.getByLabelText('Fim do período personalizado'), { target: { value: '2028-03-02' } })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(callsBeforeInput + 1))
     expect(fetcher.mock.calls.at(-1)[0]).toEqual({ from: '2028-03-01', to: '2028-03-02' })
+  })
+
+  it('move uma barra por dias inteiros somente ao concluir o arraste', async () => {
+    const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
+    render(<TimelineView data={interactiveData()} onTimelineMutation={onTimelineMutation} />)
+    const bar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    fireEvent.pointerDown(bar, { button: 0, clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 135 })
+    expect(onTimelineMutation).not.toHaveBeenCalled()
+    fireEvent.pointerMove(window, { clientX: 172 })
+    expect(onTimelineMutation).not.toHaveBeenCalled()
+    fireEvent.pointerUp(window)
+    await waitFor(() => expect(onTimelineMutation).toHaveBeenCalledTimes(1))
+    expect(onTimelineMutation.mock.calls[0][0]).toEqual([{ kind: 'project', target: expect.objectContaining({ id: 'project-1' }), mode: 'MOVE', startDate: '2027-03-03', endDate: '2027-03-05' }])
+  })
+
+  it('redimensiona pela extremidade direita e mantém duração mínima de um dia', async () => {
+    const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
+    render(<TimelineView data={interactiveData()} onTimelineMutation={onTimelineMutation} />)
+    const bar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    const handle = bar.querySelector('[data-resize-handle="resize-end"]')
+    fireEvent.pointerDown(handle, { button: 0, clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 172 })
+    fireEvent.pointerUp(window)
+    await waitFor(() => expect(onTimelineMutation).toHaveBeenCalledTimes(1))
+    expect(onTimelineMutation.mock.calls[0][0][0]).toMatchObject({ mode: 'RESIZE', startDate: '2027-03-02', endDate: '2027-03-05' })
+  })
+
+  it('seleciona intervalo na mesma linha com Cmd/Ctrl e movimenta cada participação uma vez', async () => {
+    const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
+    render(<TimelineView data={interactiveData()} view="teams" onTimelineMutation={onTimelineMutation} />)
+    const bars = screen.getAllByRole('button', { name: /Projeto Alfa · 2027-03/ })
+    fireEvent.click(bars[0], { shiftKey: true })
+    fireEvent.click(bars[1], { ctrlKey: true })
+    expect(document.querySelectorAll('.timeline-allocation.is-selected')).toHaveLength(2)
+    fireEvent.pointerDown(bars[1], { button: 0, clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 172 })
+    fireEvent.pointerUp(window)
+    await waitFor(() => expect(onTimelineMutation).toHaveBeenCalledTimes(1))
+    expect(onTimelineMutation.mock.calls[0][0]).toHaveLength(2)
+    expect(new Set(onTimelineMutation.mock.calls[0][0].map((command) => command.target.id))).toEqual(new Set(['allocation-1', 'allocation-2']))
+  })
+
+  it('cancela a prévia com Escape sem persistir', () => {
+    const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
+    render(<TimelineView data={interactiveData()} onTimelineMutation={onTimelineMutation} />)
+    const bar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    fireEvent.pointerDown(bar, { button: 0, clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 172 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.pointerUp(window)
+    expect(onTimelineMutation).not.toHaveBeenCalled()
+    expect(document.querySelector('.timeline-allocation.is-preview')).not.toBeInTheDocument()
   })
 
   it('aplica busca e filtros locais sem nova requisição ao backend', async () => {

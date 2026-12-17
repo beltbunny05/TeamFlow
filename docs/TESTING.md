@@ -548,3 +548,19 @@ Foram adicionadas regressões para o cabeçalho mensal em intervalo trimestral a
 Também foi validada a estrutura CSS da toolbar com quebra por grupos, `min-width: 0`, preservação dos grupos funcionais e ausência de overflow horizontal próprio.
 
 Resultado: `cd frontend && npm test -- --run` — 7 arquivos e 68 testes aprovados; `npm run build` e `git diff --check` devem ser executados novamente após qualquer alteração subsequente. A validação visual deve ser feita em 1920×1080, 1440×900, 1366×768 e 1024×768, com sidebar expandida e compacta.
+
+### Etapa 37.7 — interação e persistência
+
+Foram adicionados testes para:
+
+- distinção entre clique/menu e arraste;
+- movimento de projeto com snap diário e preservação da duração;
+- resize pela extremidade direita e duração mínima;
+- seleção Shift + Cmd/Ctrl na mesma linha;
+- movimento coletivo de participações sem duplicação;
+- cancelamento da prévia por Escape;
+- envio de revisão e `Idempotency-Key` nos clientes de projeto e participação.
+
+Resultado atual: `cd frontend && npm test -- --run` — 7 arquivos e 73 testes aprovados; `npm run build` — aprovado; `git diff --check` — aprovado.
+
+Limitações reais: jsdom não comprova a precisão física do auto-scroll, handles, clipping, sticky, zoom ou interação com sidebar em resoluções reais. O host não possui `mvn`; a suíte do Planning Service foi executada no container `maven:3.9.11-eclipse-temurin-21` com socket Docker e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`, resultando em 50 testes aprovados, 0 falhas e 0 erros. Operações coletivas não possuem endpoint atômico: são sequenciais, com possibilidade de sucesso parcial e recarga para reconciliação. A validação manual de escrita pela interface em navegador real permanece pendente.

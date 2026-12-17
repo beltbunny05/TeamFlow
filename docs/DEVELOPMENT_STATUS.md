@@ -694,3 +694,13 @@ A toolbar passou a quebrar automaticamente por grupos funcionais, com `min-width
 O cabeçalho da timeline passou a usar sempre períodos mensais derivados do motor de calendário existente, independentemente da escala selecionada. Cada mês visível ocupa exatamente a quantidade de colunas dos seus dias, com mês/ano na primeira linha e dia da semana na segunda. Isso cobre meses parciais, anos bissextos e viradas de ano sem larguras fixas ou alteração da geometria temporal.
 
 Regressão executada: frontend 68/68 testes aprovados em 7 arquivos; build Vite e `git diff --check` aprovados. A inspeção em navegador real nas quatro resoluções e com sidebar expandida/compacta continua sendo a evidência manual pendente desta sessão.
+
+## Etapa 37.7 — drag-and-drop, resize e seleção coletiva — 2026-12-17
+
+Iniciada a implementação autorizada sobre o `TimelineView` existente. As barras agora distinguem clique de arraste, usam snap em dias inteiros, exibem prévia com datas, permitem cancelamento por Escape e possuem handles discretos para redimensionamento esquerdo/direito. O auto-scroll nas extremidades considera o scroll horizontal e o zoom atuais; nenhum `pointermove` realiza escrita.
+
+Projetos geram comandos `MOVE`/`RESIZE` para `PUT /planning/projects/{id}` com revisão esperada e idempotência. Participações usam `PUT /planning/direct/allocations/{id}` com `expectedRevision` e `periodMode`. A implementação reutiliza a semântica backend existente: MOVE desloca recursos associados, RESIZE atualiza participações `INHERITED` e preserva `CUSTOM`. A seleção por Shift e Cmd/Ctrl é visual, permite movimento coletivo e elimina duplicação quando projeto e participações estão simultaneamente selecionados.
+
+Não foi criado contrato coletivo novo. Operações coletivas são executadas como comandos individuais sequenciais; uma falha posterior pode produzir sucesso parcial, que é informado e seguido de recarga da timeline para reconciliação. Estados `202`, `409`, conflitos persistidos e recuperação permanecem tratados pelos clientes e operações existentes. Undo/redo, conexões visuais, resolução contextual e alterações backend não foram iniciados.
+
+Validação local desta implementação: frontend 73/73 testes aprovados; build Vite aprovado; `git diff --check` aprovado. O comando `mvn` não está instalado no host, mas a suíte do Planning Service foi executada em `maven:3.9.11-eclipse-temurin-21`, com socket Docker e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: 50 testes, 0 falhas, 0 erros. Essa execução validou os testes de persistência com PostgreSQL real; a validação manual de uma escrita pela interface em navegador real continua pendente.
