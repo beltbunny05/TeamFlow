@@ -504,6 +504,18 @@ Para validação manual: `docker compose up --build` na raiz e abrir `http://loc
 
 A suíte frontend cobre barra principal por projeto, projeto sem recursos, estado recolhido, expansão/recolhimento, menu contextual, Escape, associação de conflitos e preservação do fallback para fixtures sem datas cadastrais. O fallback existe apenas para respostas antigas/incompletas; o contrato atual fornece as datas cadastrais do projeto. Sticky, clipping, portal e rolagem exigem validação em navegador real; jsdom comprova semântica, interação e transformação dos dados.
 
+### Navegação contextual e restauração — 2026-12-16
+
+Foram adicionadas regressões para:
+
+- abertura direta de projetos, equipes e funcionários por `entityId` no hash;
+- navegação contextual da timeline com `Abrir em Projetos`, incluindo identificador e contexto serializado;
+- restauração de período, visão, densidade, zoom e projetos expandidos ao retornar ao Planejamento;
+- preservação do mecanismo hash-based usado pelo navegador para voltar e avançar;
+- tratamento de entidade inexistente por estado de erro da interface.
+
+O contexto de rolagem horizontal e vertical é capturado da região real da timeline e reaplicado após o carregamento do agregado. A validação automatizada não comprova dimensões físicas ou posição renderizada em navegador; essa parte continua dependente de validação visual manual.
+
 ### Aceitação final da Etapa 37.4
 
 Executado com Docker socket montado e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50, todos sem erro ou falha. O frontend passou 53/53 testes e `npm run build`. `docker compose config --quiet`, build Docker relevante e `git diff --check` também foram executados com sucesso.

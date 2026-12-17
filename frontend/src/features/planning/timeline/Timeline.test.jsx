@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { TimelineControls, TimelinePanel, TimelineView } from './Timeline'
+import { navigateToEntity, TimelineControls, TimelinePanel, TimelineView } from './Timeline'
 
 const allocation = (overrides = {}) => ({
   id: 'allocation-1', projectId: 'project-1', resourceType: 'TEAM', resourceId: 'team-1',
@@ -160,6 +160,39 @@ describe('estrutura visual da timeline', () => {
     expect(screen.getByRole('menuitem', { name: 'Excluir projeto' })).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('navega para a entidade do menu e serializa o contexto do planejamento', () => {
+    window.history.replaceState(null, '', '#planning')
+    const project = { ...data().projects[0], plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-05' }
+    render(<TimelineView data={data({ projects: [project] })} timezone="UTC" onProjectDelete={vi.fn()} onNavigateEntity={navigateToEntity} view="projects" density="balanced" dayWidth={80} resourceWidth={240} />)
+
+    fireEvent.click(document.querySelector('.timeline-allocation.is-project-bar'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Abrir em Projetos' }))
+
+    const [route, query] = window.location.hash.slice(1).split('?')
+    const params = new URLSearchParams(query)
+    expect(route).toBe('projects')
+    expect(params.get('entityId')).toBe('project-1')
+    expect(params.get('returnTo')).toBe('planning')
+    expect(params.get('view')).toBe('projects')
+    expect(params.get('density')).toBe('balanced')
+    expect(params.get('dayWidth')).toBe('80')
+    expect(window.history.length).toBeGreaterThan(1)
+  })
+
+  it('restaura visão, densidade e projetos expandidos ao retornar ao planejamento', async () => {
+    const hierarchical = data({
+      projects: [{ id: 'project-1', identification: 'Projeto Alfa', localities: ['São Paulo'], plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-05', allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+      teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: [], allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+    })
+    const fetcher = vi.fn().mockResolvedValue(hierarchical)
+    render(<TimelinePanel fetcher={fetcher} initialContext={{ from: '2027-03-01', to: '2027-03-05', view: 'projects', density: 'spacious', dayWidth: 88, resourceWidth: 240, scrollLeft: 120, scrollTop: 36, expanded: ['project-1'] }} />)
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Projetos' })).toHaveAttribute('aria-selected', 'true'))
+    expect(screen.getByLabelText('Densidade vertical')).toHaveValue('spacious')
+    expect(screen.getAllByText('Equipe Norte')).not.toHaveLength(0)
+    expect(fetcher).toHaveBeenCalledWith({ from: '2027-03-01', to: '2027-03-05' }, expect.any(AbortSignal))
   })
 
   it('expõe controles independentes de densidade, zoom e restauração', () => {

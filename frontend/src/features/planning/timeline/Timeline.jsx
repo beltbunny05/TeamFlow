@@ -66,32 +66,56 @@ function currentMonthRange() {
 }
 
 function defaultPreferences() { return { density: 'compact', dayWidth: DAY_WIDTH, resourceWidth: 224 } }
-function readPreferences() {
+function readPreferences(context = {}) {
   try {
     const stored = JSON.parse(window.localStorage.getItem(PREFERENCE_KEY) || '{}')
+    const source = { ...stored, ...context }
     return {
-      density: DENSITIES[stored.density] ? stored.density : 'compact',
-      dayWidth: Number.isFinite(stored.dayWidth) ? clamp(stored.dayWidth, MIN_DAY_WIDTH, MAX_DAY_WIDTH) : DAY_WIDTH,
-      resourceWidth: Number.isFinite(stored.resourceWidth) ? clamp(stored.resourceWidth, MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH) : 224,
+      density: DENSITIES[source.density] ? source.density : 'compact',
+      dayWidth: Number.isFinite(source.dayWidth) ? clamp(source.dayWidth, MIN_DAY_WIDTH, MAX_DAY_WIDTH) : DAY_WIDTH,
+      resourceWidth: Number.isFinite(source.resourceWidth) ? clamp(source.resourceWidth, MIN_RESOURCE_WIDTH, MAX_RESOURCE_WIDTH) : 224,
     }
   } catch { return defaultPreferences() }
 }
 function clamp(value, min, max) { return Math.min(max, Math.max(min, value)) }
+
+export function navigateToEntity(type, id, context) {
+  if (!type || !id) return
+  const params = new URLSearchParams({
+    entityId: id,
+    returnTo: 'planning',
+    from: context.from,
+    to: context.to,
+    view: context.view,
+    density: context.density,
+    dayWidth: String(context.dayWidth),
+    resourceWidth: String(context.resourceWidth),
+    scrollLeft: String(Math.round(context.scrollLeft || 0)),
+    scrollTop: String(Math.round(context.scrollTop || 0)),
+  })
+  if (context.expanded?.length) params.set('expanded', context.expanded.join(','))
+  const returnParams = new URLSearchParams(params)
+  returnParams.delete('entityId')
+  returnParams.delete('returnTo')
+  window.history.pushState(null, '', `#planning?${returnParams.toString()}`)
+  window.location.hash = `#${type}?${params.toString()}`
+}
 
 async function fetchTimeline({ from, to }, signal) {
   const query = new URLSearchParams({ from, to })
   return request(PLANNING_API_URL, `/planning/timeline?${query.toString()}`, { signal })
 }
 
-export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAllocationClick, onProjectDelete, onAllocationRemove }) {
-  const [{ from, to }] = useState(currentMonthRange)
+export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initialContext = null, onAllocationClick, onProjectDelete, onAllocationRemove }) {
+  const [{ from, to }] = useState(() => initialContext?.from && initialContext?.to ? { from: initialContext.from, to: initialContext.to } : currentMonthRange())
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
-  const [preferences, setPreferences] = useState(readPreferences)
-  const [view, setView] = useState('projects')
+  const [preferences, setPreferences] = useState(() => readPreferences(initialContext || {}))
+  const [view, setView] = useState(() => initialContext?.view || 'projects')
+  const [expandedProjects, setExpandedProjects] = useState(() => new Set(initialContext?.expanded || []))
   const [positionRequest, setPositionRequest] = useState(null)
   const scrollRef = useRef(null)
-  const initialPositioned = useRef(false)
+  const initialPositioned = useRef(Boolean(initialContext?.scrollLeft != null || initialContext?.scrollTop != null))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -112,6 +136,12 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAlloc
     setPositionRequest({ date: chooseInitialDate(state.data, todayIso(TIMEZONE)), token: 'initial' })
   }, [state.data, state.status])
 
+  useEffect(() => {
+    if (state.status !== 'ready' || !state.data || !scrollRef.current || !initialContext) return
+    if (initialContext.scrollLeft != null) scrollRef.current.scrollLeft = initialContext.scrollLeft
+    if (initialContext.scrollTop != null) scrollRef.current.scrollTop = initialContext.scrollTop
+  }, [initialContext, state.data, state.status])
+
   const setPreference = (key, value) => setPreferences((current) => ({ ...current, [key]: value }))
   const locate = (date) => setPositionRequest({ date, token: `${date}-${Date.now()}` })
   const commitmentDate = state.data ? nearestCommitmentDate(state.data, todayIso(TIMEZONE)) : null
@@ -125,7 +155,7 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, onAlloc
     <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} expandedProjects={expandedProjects} onExpandedProjectsChange={setExpandedProjects} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} onNavigateEntity={navigateToEntity} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
@@ -143,7 +173,7 @@ export function TimelineControls({ view = 'projects', onViewChange, preferences,
   </div>
 }
 
-export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, expandedProjects: controlledExpandedProjects, onExpandedProjectsChange, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove, onNavigateEntity }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
@@ -154,7 +184,9 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
   const issues = data?.issues || []
   const densityConfig = DENSITIES[density] || DENSITIES.compact
   const rowData = useMemo(() => buildRows(view, data), [data, view])
-  const [expandedProjects, setExpandedProjects] = useState(() => new Set())
+  const [localExpandedProjects, setLocalExpandedProjects] = useState(() => new Set())
+  const expandedProjects = controlledExpandedProjects || localExpandedProjects
+  const setExpandedProjects = onExpandedProjectsChange || setLocalExpandedProjects
   const [contextMenu, setContextMenu] = useState(null)
   const gridStyle = { '--timeline-day-count': days.length, '--timeline-day-width': `${dayWidth}px`, '--timeline-track-width': `${days.length * dayWidth}px`, '--timeline-resource-width': `${resourceWidth}px` }
   const lastPositionToken = useRef(null)
@@ -210,7 +242,7 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
         </div>
       </div>
     </div>
-    {contextMenu && <TimelineContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
+    {contextMenu && <TimelineContextMenu menu={contextMenu} navigationContext={{ from, to, view, density, dayWidth, resourceWidth, expanded: [...expandedProjects], scrollLeft: scrollRef?.current?.scrollLeft || 0, scrollTop: scrollRef?.current?.scrollTop || 0 }} onNavigateEntity={onNavigateEntity} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
     <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · operação direta · timezone de referência: {timezone}</p>
   </div>
 }
@@ -383,7 +415,7 @@ function hasConflict(allocation, issues) {
   ))
 }
 
-function TimelineContextMenu({ menu, onClose, onEdit, onDeleteProject, onRemoveAllocation }) {
+function TimelineContextMenu({ menu, navigationContext, onNavigateEntity, onClose, onEdit, onDeleteProject, onRemoveAllocation }) {
   const ref = useRef(null)
   const project = menu.item?.project || menu.item
   const allocation = menu.item?.allocation
@@ -397,18 +429,18 @@ function TimelineContextMenu({ menu, onClose, onEdit, onDeleteProject, onRemoveA
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
   }, [onClose])
   const action = (handler) => (event) => { event.preventDefault(); handler?.() }
-  const openModule = (hash) => { window.location.hash = hash; onClose() }
+  const openEntity = (type, id) => { onClose(); onNavigateEntity?.(type, id, navigationContext) }
   const content = <div ref={ref} className="timeline-context-menu" role="menu" aria-label={isProject ? `Ações de ${project.identification || 'projeto'}` : `Ações de ${allocation.displayName || 'participação'}`} style={{ left: menu.x, top: menu.y }}>
     {isProject ? <>
       <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconEdit size={16} />Editar projeto</button>
       <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconUsers size={16} />Adicionar equipe</button>
       <button type="button" role="menuitem" onClick={action(() => onEdit?.({ projectId: project.id }))}><IconUserPlus size={16} />Adicionar funcionário</button>
-      <button type="button" role="menuitem" onClick={() => openModule('#projects')}><IconExternalLink size={16} />Abrir em Projetos</button>
+      <button type="button" role="menuitem" onClick={() => openEntity('projects', project.id)}><IconExternalLink size={16} />Abrir em Projetos</button>
       <button type="button" role="menuitem" className="is-danger" onClick={action(() => onDeleteProject?.(project))}><IconTrash size={16} />Excluir projeto</button>
     </> : <>
       <button type="button" role="menuitem" onClick={action(() => onEdit?.(allocation))}><IconEdit size={16} />Editar participação</button>
       <button type="button" role="menuitem" onClick={action(() => onEdit?.(allocation))}><IconCalendarEvent size={16} />Alterar período</button>
-      <button type="button" role="menuitem" onClick={() => openModule(allocation.resourceType === 'TEAM' ? '#teams' : '#employees')}><IconExternalLink size={16} />Abrir em {allocation.resourceType === 'TEAM' ? 'Equipes' : 'Funcionários'}</button>
+      <button type="button" role="menuitem" onClick={() => openEntity(allocation.resourceType === 'TEAM' ? 'teams' : 'employees', allocation.resourceId)}><IconExternalLink size={16} />Abrir em {allocation.resourceType === 'TEAM' ? 'Equipes' : 'Funcionários'}</button>
       <button type="button" role="menuitem" className="is-danger" onClick={action(() => onRemoveAllocation?.(allocation))}><IconTrash size={16} />Remover participação</button>
     </>}
   </div>

@@ -11,7 +11,7 @@ const EMPTY_TEAM = {
   composition: [{ role: '', quantity: '' }],
 }
 
-export function TeamPage({ initialAction }) {
+export function TeamPage({ initialAction, initialEntityId, contextualReturn = false }) {
   const [teams, setTeams] = useState([])
   const [selectedTeam, setSelectedTeam] = useState(null)
   const [form, setForm] = useState(EMPTY_TEAM)
@@ -36,6 +36,16 @@ export function TeamPage({ initialAction }) {
   }
 
   useEffect(() => { loadTeams() }, [])
+  useEffect(() => {
+    if (!initialEntityId) return undefined
+    let active = true
+    setLoading(true)
+    request(TEAM_API_URL, `/teams/${initialEntityId}`)
+      .then((team) => { if (active) { setSelectedTeam(team); setEditingId(null); setView('detail') } })
+      .catch((loadError) => { if (active) setError(loadError.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [initialEntityId])
 
   const startCreate = () => {
     setSelectedTeam(null)
@@ -92,7 +102,7 @@ export function TeamPage({ initialAction }) {
             <EmptyState title="Nenhuma equipe cadastrada" description="Cadastre a primeira equipe para começar." actionLabel="Nova equipe" onAction={startCreate} />
           ) : <TeamTable teams={teams} selectedId={selectedTeam?.id} onSelect={(team) => { setSelectedTeam(team); setEditingId(null); setView('detail') }} />}
         </div>}
-      {view === 'detail' && selectedTeam && <div className="content-section detail-page"><BackButton onClick={() => setView('list')} /><TeamDetails team={selectedTeam} onEdit={() => startEdit(selectedTeam)} /></div>}
+      {view === 'detail' && selectedTeam && <div className="content-section detail-page"><BackButton onClick={() => contextualReturn && initialEntityId ? window.history.back() : setView('list')} label={contextualReturn && initialEntityId ? 'Voltar ao planejamento' : 'Voltar para equipes'} /><TeamDetails team={selectedTeam} onEdit={() => startEdit(selectedTeam)} /></div>}
       {(view === 'new' || view === 'edit') && <div className="content-section form-page"><BackButton onClick={closeEditor} /><TeamForm form={form} formError={formError} editingId={editingId} saving={saving} onChange={setForm} onSubmit={saveTeam} onCancel={closeEditor} /></div>}
     </section>
   )
@@ -116,7 +126,7 @@ function TeamDetails({ team, onEdit }) {
 
 function DetailList({ title, values = [], empty }) { return <div className="detail-block"><h3>{title}</h3>{values.length ? <ul className="value-list">{values.map((value) => <li key={value}>{value}</li>)}</ul> : <p className="muted">{empty}</p>}</div> }
 function StatusLabel({ value }) { return <span className="status-label">{value}</span> }
-function BackButton({ onClick }) { return <button className="back-button" type="button" onClick={onClick}>← Voltar para equipes</button> }
+function BackButton({ onClick, label = 'Voltar para equipes' }) { return <button className="back-button" type="button" onClick={onClick}>← {label}</button> }
 
 function teamToForm(team) { return { identification: team.identification || '', totalMembers: team.totalMembers ?? '', status: team.status || '', competencies: (team.competencies || []).join(', '), qualifications: (team.qualifications || []).join(', '), availability: team.availability ? JSON.stringify(team.availability, null, 2) : '', composition: team.composition?.length ? team.composition.map((item) => ({ role: item.role, quantity: item.quantity })) : [{ role: '', quantity: '' }] } }
 function listValues(value) { return value.split(',').map((item) => item.trim()).filter(Boolean) }

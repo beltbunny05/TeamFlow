@@ -26,23 +26,44 @@ const SECTIONS = new Set(NAVIGATION.filter((item) => !item.disabled).map((item) 
 function locationState() {
   const value = window.location.hash.replace(/^#\/?/, '')
   const [section, query] = value.split('?')
-  return { section: SECTIONS.has(section) ? section : 'teams', action: new URLSearchParams(query || '').get('action') }
+  const params = new URLSearchParams(query || '')
+  return {
+    section: SECTIONS.has(section) ? section : 'teams',
+    action: params.get('action'),
+    entityId: params.get('entityId'),
+    contextualReturn: params.get('returnTo') === 'planning',
+    planningContext: readPlanningContext(params),
+  }
+}
+
+function readPlanningContext(params) {
+  const context = {}
+  for (const key of ['from', 'to', 'view', 'density']) if (params.get(key)) context[key] = params.get(key)
+  for (const key of ['dayWidth', 'resourceWidth', 'scrollLeft', 'scrollTop']) {
+    const value = Number(params.get(key))
+    if (Number.isFinite(value)) context[key] = value
+  }
+  if (params.get('expanded')) context.expanded = params.get('expanded').split(',').filter(Boolean)
+  return Object.keys(context).length ? context : null
 }
 
 function App() {
   const initialLocation = locationState()
   const [section, setSection] = useState(initialLocation.section)
   const [routeAction, setRouteAction] = useState(initialLocation.action)
+  const [routeEntityId, setRouteEntityId] = useState(initialLocation.entityId)
+  const [contextualReturn, setContextualReturn] = useState(initialLocation.contextualReturn)
+  const [planningContext, setPlanningContext] = useState(initialLocation.planningContext)
   const [sidebarCompact, setSidebarCompact] = useState(() => window.localStorage.getItem(SIDEBAR_PREFERENCE) === 'compact')
 
   const navigate = (nextSection) => {
     if (!SECTIONS.has(nextSection)) return
-    setSection(nextSection); setRouteAction(null)
+    setSection(nextSection); setRouteAction(null); setRouteEntityId(null); setContextualReturn(false); setPlanningContext(null)
     window.history.replaceState(null, '', `#${nextSection}`)
   }
 
   useEffect(() => {
-    const onHashChange = () => { const next = locationState(); setSection(next.section); setRouteAction(next.action) }
+    const onHashChange = () => { const next = locationState(); setSection(next.section); setRouteAction(next.action); setRouteEntityId(next.entityId); setContextualReturn(next.contextualReturn); setPlanningContext(next.planningContext) }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
@@ -68,7 +89,7 @@ function App() {
           </div>
         </header>
         <div className="page-content">
-          {section === 'teams' ? <TeamPage initialAction={routeAction} /> : section === 'projects' ? <ProjectPage initialAction={routeAction} /> : section === 'employees' ? <EmployeePage initialAction={routeAction} /> : <PlanningPage />}
+          {section === 'teams' ? <TeamPage initialAction={routeAction} initialEntityId={routeEntityId} contextualReturn={contextualReturn} /> : section === 'projects' ? <ProjectPage initialAction={routeAction} initialEntityId={routeEntityId} contextualReturn={contextualReturn} /> : section === 'employees' ? <EmployeePage initialAction={routeAction} initialEntityId={routeEntityId} contextualReturn={contextualReturn} /> : <PlanningPage initialContext={planningContext} />}
         </div>
       </main>
     </div>

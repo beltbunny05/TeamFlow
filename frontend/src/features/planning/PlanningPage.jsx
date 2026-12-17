@@ -10,7 +10,7 @@ import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, delet
 import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
-export function PlanningPage() {
+export function PlanningPage({ initialContext = null }) {
   const [catalog, setCatalog] = useState({ teams: [], employees: [] })
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState('')
@@ -115,7 +115,7 @@ export function PlanningPage() {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} />
+    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} />
     <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
     <ConfirmDialog open={Boolean(deleteTarget)} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteTarget(null)} onConfirm={removeProject} description={`O projeto “${deleteTarget?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`} />
   </section>

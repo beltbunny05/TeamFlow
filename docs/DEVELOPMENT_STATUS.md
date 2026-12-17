@@ -659,6 +659,14 @@ A interface ativa deixou de consultar propostas e de exibir cards, aprovação, 
 
 Implementada a hierarquia operacional da visão Projetos: barra principal pelo período cadastral, projetos sem recursos visíveis com pendência âmbar e participações em linhas filhas expansíveis. Equipes e Funcionários continuam usando o mesmo renderer sem hierarquia artificial. Menus contextuais em portal conectam edição, participação, navegação e exclusão lógica aos fluxos existentes, com foco, Escape e fechamento externo. Drag-and-drop, resize, seleção coletiva e resolução contextual permanecem reservados às etapas posteriores.
 
+### Refinamento de navegação contextual — 2026-12-16
+
+As ações `Abrir em Projetos`, `Abrir em Equipes` e `Abrir em Funcionários` passaram a usar o identificador estável da entidade no hash, abrindo diretamente sua consulta de detalhes. A navegação permanece hash-based e cria uma entrada intermediária com o contexto do Planejamento antes de abrir a entidade.
+
+O contexto preservado inclui período consultado, visão, zoom, densidade, largura da coluna, rolagem horizontal/vertical e projetos expandidos. O retorno usa o histórico do navegador e, portanto, mantém os comportamentos de voltar e avançar. Projetos e equipes reutilizam suas visões de detalhe existentes; funcionários passaram a possuir uma visão de detalhe contextual. Registros ausentes ou excluídos apresentam o `ErrorMessage` do Design System.
+
+Não foram alterados contratos ou dados backend. A toolbar definitiva, drag-and-drop, seleção coletiva e resolução contextual continuam fora desta etapa.
+
 ## Aceitação final da Etapa 37.4
 
 A validação manual do usuário aprovou a substituição operacional do fluxo de propostas: criação unificada, múltiplas equipes, projetos sem recursos, conflitos persistidos, edição coordenada, herança de períodos, atualização da timeline, barras conflitantes, `ConfirmDialog` e exclusão lógica.

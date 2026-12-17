@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from './App'
 
 beforeEach(() => {
@@ -57,5 +57,21 @@ describe('workspace navigation', () => {
     expect(screen.getByRole('button', { name: /^Configurações/ })).toBeDisabled()
     expect(screen.getByRole('complementary')).toHaveAttribute('data-sidebar-mode', 'expanded')
     expect(screen.queryByRole('button', { name: /menu/i })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['projects', 'projects', { id: 'project-1', identification: 'Projeto Direto', plannedStartDate: '2027-03-01', plannedEndDate: '2027-03-02', localities: [] }],
+    ['teams', 'teams', { id: 'team-1', identification: 'Equipe Direta', totalMembers: 4, composition: [] }],
+    ['employees', 'employees', { id: 'employee-1', identification: 'Ana Direta', primaryRole: 'Operação', active: true }],
+  ])('abre diretamente o detalhe de %s pelo identificador do hash', async (section, resource, entity) => {
+    window.history.replaceState(null, '', `#${section}?entityId=${entity.id}&returnTo=planning`)
+    globalThis.fetch = vi.fn().mockImplementation(async (url) => ({
+      ok: true,
+      json: async () => url.endsWith(`/${resource}/${entity.id}`) ? entity : url.includes(`/${resource}`) ? { content: [entity], totalPages: 1 } : { content: [], totalPages: 1 },
+    }))
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: entity.identification })).toBeInTheDocument())
   })
 })

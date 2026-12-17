@@ -10,7 +10,7 @@ import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedPro
 
 const EMPTY_PROJECT = { identification: '', client: '', description: '', plannedStartDate: '', plannedEndDate: '', localities: [{ identification: '' }], participations: [] }
 
-export function ProjectPage({ initialAction }) {
+export function ProjectPage({ initialAction, initialEntityId, contextualReturn = false }) {
   const [projects, setProjects] = useState([])
   const [selectedProject, setSelectedProject] = useState(null)
   const [form, setForm] = useState(EMPTY_PROJECT)
@@ -40,6 +40,16 @@ export function ProjectPage({ initialAction }) {
 
   useEffect(() => { loadProjects() }, [])
   useEffect(() => { let active = true; loadPlanningCatalog().then((value) => active && setCatalog(value)).catch((loadError) => active && setFormError(loadError.message)).finally(() => active && setCatalogLoading(false)); return () => { active = false } }, [])
+  useEffect(() => {
+    if (!initialEntityId) return undefined
+    let active = true
+    setLoading(true)
+    request(PROJECT_API_URL, `/projects/${initialEntityId}`)
+      .then((project) => { if (active) { setSelectedProject(project); setEditingId(null); setView('detail') } })
+      .catch((loadError) => { if (active) setError(loadError.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [initialEntityId])
 
   const startCreate = () => {
     setSelectedProject(null)
@@ -119,7 +129,7 @@ export function ProjectPage({ initialAction }) {
             <EmptyState title="Nenhum projeto cadastrado" description="Cadastre o primeiro projeto para começar." actionLabel="Novo projeto" onAction={startCreate} />
           ) : <ProjectTable projects={projects} selectedId={selectedProject?.id} onSelect={(project) => { setSelectedProject(project); setEditingId(null); setView('detail') }} />}
         </div>}
-      {view === 'detail' && selectedProject && <div className="content-section detail-page"><BackButton onClick={() => setView('list')} /><ProjectDetails project={selectedProject} onEdit={() => startEdit(selectedProject)} onDelete={requestRemoveProject} /></div>}
+      {view === 'detail' && selectedProject && <div className="content-section detail-page"><BackButton contextual={contextualReturn && Boolean(initialEntityId)} onClick={() => contextualReturn && initialEntityId ? window.history.back() : setView('list')} label={contextualReturn && initialEntityId ? 'Voltar ao planejamento' : 'Voltar para projetos'} /><ProjectDetails project={selectedProject} onEdit={() => startEdit(selectedProject)} onDelete={requestRemoveProject} /></div>}
       {(view === 'new' || view === 'edit') && <div className="content-section form-page"><BackButton onClick={closeEditor} /><UnifiedProjectForm mode={editingId === 'new' ? 'create' : 'edit'} initialValue={form} catalog={catalog} catalogLoading={catalogLoading} saving={saving} formError={formError} onSubmit={saveProject} onCancel={closeEditor} /></div>}
       <ConfirmDialog open={deleteDialogOpen} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteDialogOpen(false)} onConfirm={removeProject} description={`O projeto “${selectedProject?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`}>
         {selectedProject?.participations?.length > 0 && <p>{selectedProject.participations.length} participação(ões) associada(s) serão afetadas.</p>}
@@ -139,5 +149,5 @@ function ProjectDetails({ project, onEdit, onDelete }) {
 }
 
 function DetailList({ title, values = [], empty }) { return <div className="detail-block"><h3>{title}</h3>{values.length ? <ul className="value-list">{values.map((value) => <li key={value}>{value}</li>)}</ul> : <p className="muted">{empty}</p>}</div> }
-function BackButton({ onClick }) { return <button className="back-button" type="button" onClick={onClick}>← Voltar para projetos</button> }
+function BackButton({ onClick, label = 'Voltar para projetos' }) { return <button className="back-button" type="button" onClick={onClick}>← {label}</button> }
 function formatPeriod(project) { if (project.plannedStartDate && project.plannedEndDate) return `${project.plannedStartDate} — ${project.plannedEndDate}`; return project.plannedStartDate || project.plannedEndDate || 'Não informado' }
