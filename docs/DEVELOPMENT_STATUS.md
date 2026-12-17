@@ -686,3 +686,11 @@ A consulta do `GET /planning/timeline` passou a usar o período selecionado. Bus
 A toolbar preserva `Localizar compromisso`, as visões de Projetos/Equipes/Funcionários, densidade, zoom e redimensionamento da coluna. Os controles reutilizam componentes e tokens existentes do Design System; drag-and-drop, resize de barras e seleção coletiva permanecem reservados à Etapa 37.7.
 
 Validação executada: frontend 66/66 testes aprovados em 7 arquivos, incluindo transições semana/mês, períodos consecutivos, intervalo personalizado, busca/filtros sem requisição redundante e intervalo inválido; build Vite aprovado; `git diff --check` aprovado. A validação visual em navegador real após a toolbar não foi executada nesta sessão; alinhamento físico de sticky, calendário e coluna fixa permanece pendente de confirmação manual.
+
+### Refinamentos de usabilidade — 2026-12-17
+
+A toolbar passou a quebrar automaticamente por grupos funcionais, com `min-width: 0` nos containers e sem rolagem horizontal própria. Navegação temporal, escala, visão, busca/filtros e preferências permanecem agrupadas e preservam seus espaçamentos. O comportamento usa a largura real disponível do workspace, incluindo a redução causada pela sidebar, sem comprimir os controles abaixo de uma largura utilizável.
+
+O cabeçalho da timeline passou a usar sempre períodos mensais derivados do motor de calendário existente, independentemente da escala selecionada. Cada mês visível ocupa exatamente a quantidade de colunas dos seus dias, com mês/ano na primeira linha e dia da semana na segunda. Isso cobre meses parciais, anos bissextos e viradas de ano sem larguras fixas ou alteração da geometria temporal.
+
+Regressão executada: frontend 68/68 testes aprovados em 7 arquivos; build Vite e `git diff --check` aprovados. A inspeção em navegador real nas quatro resoluções e com sidebar expandida/compacta continua sendo a evidência manual pendente desta sessão.

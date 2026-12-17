@@ -248,7 +248,7 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, sca
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
-  const periods = useMemo(() => (from && to ? generatePeriods({ from, to, scale, customRange }) : []), [customRange, from, scale, to])
+  const periods = useMemo(() => (from && to ? generatePeriods({ from, to, scale: PERIOD_SCALES.MONTHLY }) : []), [from, to])
   const today = todayIso(timezone)
   const allocations = data?.allocations || []
   const transports = data?.transports || []

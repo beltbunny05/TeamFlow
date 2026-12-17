@@ -27,6 +27,25 @@ describe('estrutura visual da timeline', () => {
     expect(document.querySelector('.timeline-allocation')).toHaveStyle({ width: '72px' })
   })
 
+  it('agrupa o cabeçalho mensal por dias visíveis em um trimestre que atravessa anos', () => {
+    render(<TimelineView data={data({ from: '2027-12-30', to: '2028-01-03' })} scale="quarterly" timezone="UTC" />)
+
+    expect(screen.getByText('dezembro de 2027')).toBeInTheDocument()
+    expect(screen.getByText('janeiro de 2028')).toBeInTheDocument()
+    expect(screen.getByText('qui')).toBeInTheDocument()
+    expect(screen.getByText('seg')).toBeInTheDocument()
+    expect(document.querySelectorAll('.timeline-month')).toHaveLength(2)
+    expect(document.querySelector('.timeline-month')).toHaveStyle({ gridColumn: 'span 2' })
+  })
+
+  it('mantém o agrupamento mensal para um intervalo personalizado entre meses', () => {
+    render(<TimelineView data={data({ from: '2028-02-28', to: '2028-03-02' })} scale="custom" customRange={{ startDate: '2028-02-28', endDate: '2028-03-02' }} timezone="UTC" />)
+
+    expect(screen.getByText('fevereiro de 2028')).toBeInTheDocument()
+    expect(screen.getByText('março de 2028')).toBeInTheDocument()
+    expect(document.querySelectorAll('.timeline-month')).toHaveLength(2)
+  })
+
   it('organiza alocações sobrepostas em níveis sem classificá-las como conflito', () => {
     render(<TimelineView data={data({ allocations: [allocation(), allocation({ id: 'allocation-2', startDate: '2027-03-03', endDate: '2027-03-04' })] })} timezone="UTC" />)
 

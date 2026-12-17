@@ -540,3 +540,11 @@ Os testes frontend cobrem:
 Resultado desta implementação: `cd frontend && npm test -- --run` — 7 arquivos e 66 testes aprovados; `npm run build` — aprovado; `git diff --check` — aprovado.
 
 Limitações: os testes em jsdom não comprovam a geometria física do cabeçalho sticky, a sincronização visual entre calendário e coluna fixa, nem o comportamento de rolagem em larguras reais. A validação visual da toolbar em navegador real deve confirmar esses pontos nas densidades compacta, equilibrada e espaçosa e nas visões de Projetos, Equipes e Funcionários. A Etapa 37.7 não foi iniciada.
+
+### Refinamentos de usabilidade da Etapa 37.6
+
+Foram adicionadas regressões para o cabeçalho mensal em intervalo trimestral atravessando dezembro/janeiro, incluindo o agrupamento por quantidade real de dias, e para intervalo personalizado atravessando fevereiro/março de ano bissexto. A escala de visualização não altera o agrupamento mensal do cabeçalho.
+
+Também foi validada a estrutura CSS da toolbar com quebra por grupos, `min-width: 0`, preservação dos grupos funcionais e ausência de overflow horizontal próprio.
+
+Resultado: `cd frontend && npm test -- --run` — 7 arquivos e 68 testes aprovados; `npm run build` e `git diff --check` devem ser executados novamente após qualquer alteração subsequente. A validação visual deve ser feita em 1920×1080, 1440×900, 1366×768 e 1024×768, com sidebar expandida e compacta.
