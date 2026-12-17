@@ -3,13 +3,18 @@ import { createPortal } from 'react-dom'
 import {
   IconAlertTriangle,
   IconCalendarEvent,
+  IconCalendarMonth,
   IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
   IconCrosshair,
   IconEdit,
   IconExternalLink,
+  IconFilter,
   IconMinus,
   IconPlus,
   IconRefresh,
+  IconSearch,
   IconTrash,
   IconTruck,
   IconUserPlus,
@@ -18,6 +23,7 @@ import {
 import { Button, IconButton } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Form'
 import { EmptyState, ErrorState, LoadingState } from '../../../components/ui/DataDisplay'
+import { Popover } from '../../../components/ui/Overlay'
 import { PLANNING_API_URL } from '../../../app/config'
 import { request } from '../../../services/httpClient'
 import {
@@ -28,11 +34,17 @@ import {
   endOfMonth,
   generatePeriods,
   inclusiveDuration,
+  addDays,
+  differenceInDays,
+  isValidIsoDate,
   isWeekend,
   startOfMonth,
   todayIso,
   transportGeometry,
   xToDate,
+  PERIOD_SCALES,
+  periodForDate,
+  validateRange,
 } from './index'
 import './timeline.css'
 
@@ -87,12 +99,15 @@ export function navigateToEntity(type, id, context) {
     from: context.from,
     to: context.to,
     view: context.view,
+    scale: context.scale,
     density: context.density,
     dayWidth: String(context.dayWidth),
     resourceWidth: String(context.resourceWidth),
     scrollLeft: String(Math.round(context.scrollLeft || 0)),
     scrollTop: String(Math.round(context.scrollTop || 0)),
   })
+  if (context.customRange?.startDate) params.set('customStart', context.customRange.startDate)
+  if (context.customRange?.endDate) params.set('customEnd', context.customRange.endDate)
   if (context.expanded?.length) params.set('expanded', context.expanded.join(','))
   const returnParams = new URLSearchParams(params)
   returnParams.delete('entityId')
@@ -107,12 +122,18 @@ async function fetchTimeline({ from, to }, signal) {
 }
 
 export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initialContext = null, onAllocationClick, onProjectDelete, onAllocationRemove }) {
-  const [{ from, to }] = useState(() => initialContext?.from && initialContext?.to ? { from: initialContext.from, to: initialContext.to } : currentMonthRange())
+  const initialRange = initialContext?.from && initialContext?.to ? { from: initialContext.from, to: initialContext.to } : currentMonthRange()
+  const [range, setRange] = useState(initialRange)
+  const [scale, setScale] = useState(() => initialContext?.scale || PERIOD_SCALES.MONTHLY)
+  const [customRange, setCustomRange] = useState(() => ({ startDate: initialContext?.customStart || initialRange.from, endDate: initialContext?.customEnd || initialRange.to }))
   const [state, setState] = useState({ status: 'loading', data: null, error: '' })
   const [attempt, setAttempt] = useState(0)
   const [preferences, setPreferences] = useState(() => readPreferences(initialContext || {}))
   const [view, setView] = useState(() => initialContext?.view || 'projects')
   const [expandedProjects, setExpandedProjects] = useState(() => new Set(initialContext?.expanded || []))
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filters, setFilters] = useState({ conflicts: false, pending: false, withoutResources: false })
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [positionRequest, setPositionRequest] = useState(null)
   const scrollRef = useRef(null)
   const initialPositioned = useRef(Boolean(initialContext?.scrollLeft != null || initialContext?.scrollTop != null))
@@ -121,13 +142,13 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initial
     const controller = new AbortController()
     let current = true
     setState((current) => ({ status: 'loading', data: current.data, error: '' }))
-    fetcher({ from, to }, controller.signal)
+    fetcher(range, controller.signal)
       .then((data) => { if (current) setState({ status: 'ready', data, error: '' }) })
       .catch((error) => {
         if (current && error.name !== 'AbortError') setState((current) => ({ status: 'error', data: current.data, error: error.message }))
       })
     return () => { current = false; controller.abort() }
-  }, [attempt, fetcher, from, refreshKey, to])
+  }, [attempt, fetcher, range, refreshKey])
 
   useEffect(() => { window.localStorage.setItem(PREFERENCE_KEY, JSON.stringify(preferences)) }, [preferences])
   useEffect(() => {
@@ -145,6 +166,46 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initial
   const setPreference = (key, value) => setPreferences((current) => ({ ...current, [key]: value }))
   const locate = (date) => setPositionRequest({ date, token: `${date}-${Date.now()}` })
   const commitmentDate = state.data ? nearestCommitmentDate(state.data, todayIso(TIMEZONE)) : null
+  const updateRange = (next) => setRange((current) => current.from === next.from && current.to === next.to ? current : next)
+  const changeScale = (nextScale) => {
+    setScale(nextScale)
+    if (nextScale === PERIOD_SCALES.CUSTOM) {
+      const next = { startDate: customRange.startDate, endDate: customRange.endDate }
+      if (isValidIsoDate(next.startDate) && isValidIsoDate(next.endDate) && validateRange(next.startDate, next.endDate)) updateRange({ from: next.startDate, to: next.endDate })
+      return
+    }
+    const next = periodForDate(range.from, nextScale)
+    updateRange({ from: next.startDate, to: next.endDate })
+  }
+  const navigatePeriod = (direction) => {
+    if (scale === PERIOD_SCALES.CUSTOM) {
+      const duration = differenceInDays(range.to, range.from) + 1
+      const nextStart = addDays(range.from, duration * direction)
+      updateRange({ from: nextStart, to: addDays(nextStart, duration - 1) })
+      setCustomRange({ startDate: nextStart, endDate: addDays(nextStart, duration - 1) })
+      return
+    }
+    const anchor = addDays(range.from, direction < 0 ? -1 : differenceInDays(range.to, range.from) + 1)
+    const next = periodForDate(anchor, scale)
+    updateRange({ from: next.startDate, to: next.endDate })
+  }
+  const goToday = () => {
+    const today = todayIso(TIMEZONE)
+    if (scale === PERIOD_SCALES.CUSTOM) {
+      const duration = differenceInDays(range.to, range.from) + 1
+      const end = addDays(today, duration - 1)
+      setCustomRange({ startDate: today, endDate: end }); updateRange({ from: today, to: end })
+    } else {
+      const next = periodForDate(today, scale)
+      updateRange({ from: next.startDate, to: next.endDate })
+    }
+  }
+  const updateCustomRange = (field, value) => {
+    const next = { ...customRange, [field]: value }
+    setCustomRange(next)
+    if (isValidIsoDate(next.startDate) && isValidIsoDate(next.endDate) && compareDates(next.endDate, next.startDate) >= 0) updateRange({ from: next.startDate, to: next.endDate })
+  }
+  const customRangeError = scale === PERIOD_SCALES.CUSTOM && (!isValidIsoDate(customRange.startDate) || !isValidIsoDate(customRange.endDate) || compareDates(customRange.endDate, customRange.startDate) < 0)
 
   return <section className="timeline-panel" aria-labelledby="planning-timeline-title">
     <div className="timeline-panel-heading">
@@ -152,38 +213,49 @@ export function TimelinePanel({ fetcher = fetchTimeline, refreshKey = 0, initial
         <h2 id="planning-timeline-title">{VIEWS[view]}</h2>
       </div>
     </div>
-    <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} onToday={() => locate(todayIso(TIMEZONE))} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} />
+    <TimelineControls view={view} onViewChange={setView} preferences={preferences} onPreference={setPreference} onReset={() => setPreferences(defaultPreferences())} scale={scale} onScaleChange={changeScale} onPrevious={() => navigatePeriod(-1)} onNext={() => navigatePeriod(1)} onToday={goToday} onLocate={() => commitmentDate && locate(commitmentDate)} hasCommitment={Boolean(commitmentDate)} customRange={customRange} onCustomRangeChange={updateCustomRange} customRangeError={customRangeError} searchQuery={searchQuery} onSearchChange={setSearchQuery} filters={filters} filtersOpen={filtersOpen} onFiltersToggle={() => setFiltersOpen((value) => !value)} onFilterChange={(key) => setFilters((current) => ({ ...current, [key]: !current[key] }))} />
     {state.status === 'loading' && !state.data && <LoadingState label="Carregando timeline…" />}
     {state.status === 'error' && <ErrorState title="Não foi possível atualizar a timeline." description={state.error} onRetry={() => setAttempt((value) => value + 1)} />}
-    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} expandedProjects={expandedProjects} onExpandedProjectsChange={setExpandedProjects} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} onNavigateEntity={navigateToEntity} />}
+    {state.data && <TimelineView data={state.data} view={view} timezone={TIMEZONE} scale={scale} customRange={customRangeError ? { startDate: range.from, endDate: range.to } : customRange} density={preferences.density} dayWidth={preferences.dayWidth} resourceWidth={preferences.resourceWidth} expandedProjects={expandedProjects} onExpandedProjectsChange={setExpandedProjects} searchQuery={searchQuery} filters={filters} scrollRef={scrollRef} positionRequest={positionRequest} onResourceWidthChange={(value) => setPreference('resourceWidth', value)} onAllocationClick={onAllocationClick} onProjectDelete={onProjectDelete} onAllocationRemove={onAllocationRemove} onNavigateEntity={navigateToEntity} />}
     {state.status === 'loading' && state.data && <p className="timeline-refreshing" role="status">Atualizando planejamento…</p>}
   </section>
 }
 
-export function TimelineControls({ view = 'projects', onViewChange, preferences, onPreference, onReset, onToday, onLocate, hasCommitment }) {
+export function TimelineControls({ view = 'projects', onViewChange, preferences, onPreference, onReset, scale = PERIOD_SCALES.MONTHLY, onScaleChange, onPrevious, onNext, onToday, onLocate, hasCommitment = false, customRange, onCustomRangeChange, customRangeError, searchQuery = '', onSearchChange, filters = {}, filtersOpen, onFiltersToggle, onFilterChange }) {
+  const scaleLabels = [[PERIOD_SCALES.WEEKLY, 'Semana'], [PERIOD_SCALES.MONTHLY, 'Mês'], [PERIOD_SCALES.QUARTERLY, 'Trimestre']]
   return <div className="timeline-controls" aria-label="Controles da timeline">
-    <div className="timeline-control-group timeline-temporal-controls">
+    <div className="timeline-control-group timeline-period-navigation">
+      <IconButton icon={IconChevronLeft} label="Período anterior" onClick={onPrevious} />
+      <IconButton icon={IconChevronRight} label="Próximo período" onClick={onNext} />
       <Button variant="secondary" onClick={onToday}>Hoje</Button>
       <Button variant="auxiliary" disabled={!hasCommitment} onClick={onLocate} icon={IconCrosshair}>Localizar compromisso</Button>
     </div>
+    <div className="timeline-control-group timeline-scale-control" role="group" aria-label="Escala temporal">
+      {scaleLabels.map(([id, label]) => <button key={id} type="button" className={scale === id ? 'is-active' : ''} aria-pressed={scale === id} onClick={() => onScaleChange?.(id)}>{label}</button>)}
+      <button type="button" className={scale === PERIOD_SCALES.CUSTOM ? 'is-active' : ''} aria-pressed={scale === PERIOD_SCALES.CUSTOM} onClick={() => onScaleChange?.(PERIOD_SCALES.CUSTOM)}><IconCalendarMonth size={15} aria-hidden="true" />Personalizado</button>
+    </div>
+    {scale === PERIOD_SCALES.CUSTOM && <div className="timeline-custom-range" role="group" aria-label="Período personalizado"><label>De<input type="date" aria-label="Início do período personalizado" value={customRange.startDate} onChange={(event) => onCustomRangeChange?.('startDate', event.target.value)} /></label><span aria-hidden="true">—</span><label>Até<input type="date" aria-label="Fim do período personalizado" value={customRange.endDate} onChange={(event) => onCustomRangeChange?.('endDate', event.target.value)} /></label>{customRangeError && <span className="timeline-range-error" role="alert">Intervalo inválido</span>}</div>}
     <div className="timeline-control-group timeline-view-control"><div className="timeline-view-tabs" role="tablist" aria-label="Visão do planejamento">{Object.entries(VIEWS).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-active' : ''} onClick={() => onViewChange?.(id)}>{label}</button>)}</div></div>
+    <div className="timeline-control-group timeline-search-control"><label className="sr-only" htmlFor="timeline-search">Buscar na timeline</label><IconSearch size={16} aria-hidden="true" /><input id="timeline-search" type="search" placeholder="Buscar" value={searchQuery} onChange={(event) => onSearchChange?.(event.target.value)} /></div>
+    <div className="timeline-filter-wrap"><Button variant="ghost" icon={IconFilter} aria-expanded={filtersOpen} onClick={onFiltersToggle}>Filtros</Button><Popover open={filtersOpen} label="Filtros da timeline" onClose={onFiltersToggle}><fieldset><legend>Exibir</legend><label><input type="checkbox" checked={Boolean(filters.conflicts)} onChange={() => onFilterChange?.('conflicts')} /> Com conflitos</label><label><input type="checkbox" checked={Boolean(filters.pending)} onChange={() => onFilterChange?.('pending')} /> Com pendências</label><label><input type="checkbox" checked={Boolean(filters.withoutResources)} onChange={() => onFilterChange?.('withoutResources')} /> Sem recursos</label></fieldset></Popover></div>
     <div className="timeline-control-group timeline-density-control"><label htmlFor="timeline-density-select">Densidade</label><span className="timeline-select-wrap"><Select id="timeline-density-select" className="timeline-density-select" aria-label="Densidade vertical" value={preferences.density} onChange={(event) => onPreference('density', event.target.value)}><option value="compact">Compacta</option><option value="balanced">Equilibrada</option><option value="spacious">Espaçosa</option></Select><IconChevronDown className="timeline-select-indicator" size={16} aria-hidden="true" /></span></div>
     <div className="timeline-control-group timeline-zoom-control"><span>Zoom</span><IconButton icon={IconMinus} label="Diminuir zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth - 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth <= MIN_DAY_WIDTH} /><span className="timeline-zoom-value">{preferences.dayWidth}px</span><IconButton icon={IconPlus} label="Aumentar zoom" onClick={() => onPreference('dayWidth', clamp(preferences.dayWidth + 8, MIN_DAY_WIDTH, MAX_DAY_WIDTH))} disabled={preferences.dayWidth >= MAX_DAY_WIDTH} /></div>
     <div className="timeline-control-group timeline-restore-control"><Button variant="ghost" onClick={onReset} icon={IconRefresh}>Restaurar</Button></div>
   </div>
 }
 
-export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, expandedProjects: controlledExpandedProjects, onExpandedProjectsChange, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove, onNavigateEntity }) {
+export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, scale = PERIOD_SCALES.MONTHLY, customRange, density = 'compact', dayWidth = DAY_WIDTH, resourceWidth = 224, expandedProjects: controlledExpandedProjects, onExpandedProjectsChange, searchQuery = '', filters = {}, scrollRef, positionRequest, onResourceWidthChange, onAllocationClick, onProjectDelete, onAllocationRemove, onNavigateEntity }) {
   const from = data?.from
   const to = data?.to
   const days = useMemo(() => (from && to ? dateRange(from, to) : []), [from, to])
-  const periods = useMemo(() => (from && to ? generatePeriods({ from, to }) : []), [from, to])
+  const periods = useMemo(() => (from && to ? generatePeriods({ from, to, scale, customRange }) : []), [customRange, from, scale, to])
   const today = todayIso(timezone)
   const allocations = data?.allocations || []
   const transports = data?.transports || []
   const issues = data?.issues || []
   const densityConfig = DENSITIES[density] || DENSITIES.compact
   const rowData = useMemo(() => buildRows(view, data), [data, view])
+  const visibleRows = useMemo(() => rowData.filter((row) => matchesFilters(row, searchQuery, filters, issues)), [filters, issues, rowData, searchQuery])
   const [localExpandedProjects, setLocalExpandedProjects] = useState(() => new Set())
   const expandedProjects = controlledExpandedProjects || localExpandedProjects
   const setExpandedProjects = onExpandedProjectsChange || setLocalExpandedProjects
@@ -232,17 +304,17 @@ export function TimelineView({ data, view = 'projects', timezone = TIMEZONE, den
         <TimelineHeader days={days} periods={periods} today={today} resourceWidth={resourceWidth} onResourceWidthChange={onResourceWidthChange} />
         <div className="timeline-body">
           {view === 'projects' && transports.length > 0 && <TransportRow transports={transports} from={from} to={to} today={today} dayWidth={dayWidth} />}
-          {rowData.flatMap((row) => {
+          {visibleRows.flatMap((row) => {
             const rows = [row]
             if (view === 'projects' && row.kind === 'project' && expandedProjects.has(row.id)) rows.push(...row.children)
             return rows
           }).map((row) => <TimelineRow key={`${view}-${row.id}`} row={row} issues={issues} from={from} to={to} today={today} density={densityConfig} dayWidth={dayWidth} view={view} expanded={row.kind === 'project' && expandedProjects.has(row.id)} onToggle={() => setExpandedProjects((current) => { const next = new Set(current); next.has(row.id) ? next.delete(row.id) : next.add(row.id); return next })} onAllocationClick={handleAllocationClick} onContextMenu={(onProjectDelete || onAllocationRemove) ? handleContextMenu : undefined} />)}
-          {rowData.length === 0 && <EmptyTimelineRow label={{ projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
-          {rowData.length > 0 && <TimelineFillerRow />}
+          {visibleRows.length === 0 && <EmptyTimelineRow label={searchQuery || Object.values(filters).some(Boolean) ? 'resultado' : { projects: 'projeto', teams: 'equipe', employees: 'funcionário' }[view]} />}
+          {visibleRows.length > 0 && <TimelineFillerRow />}
         </div>
       </div>
     </div>
-    {contextMenu && <TimelineContextMenu menu={contextMenu} navigationContext={{ from, to, view, density, dayWidth, resourceWidth, expanded: [...expandedProjects], scrollLeft: scrollRef?.current?.scrollLeft || 0, scrollTop: scrollRef?.current?.scrollTop || 0 }} onNavigateEntity={onNavigateEntity} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
+    {contextMenu && <TimelineContextMenu menu={contextMenu} navigationContext={{ from, to, view, scale, customRange, density, dayWidth, resourceWidth, expanded: [...expandedProjects], scrollLeft: scrollRef?.current?.scrollLeft || 0, scrollTop: scrollRef?.current?.scrollTop || 0 }} onNavigateEntity={onNavigateEntity} onClose={() => setContextMenu(null)} onEdit={(item) => { setContextMenu(null); onAllocationClick?.(item.allocation || item, data) }} onDeleteProject={(project) => { setContextMenu(null); onProjectDelete?.(project) }} onRemoveAllocation={(allocation) => { setContextMenu(null); onAllocationRemove?.(allocation) }} />}
     <p className="timeline-caption"><span className="timeline-caption-icon" aria-hidden="true" /> {days.length} dias · visão {VIEWS[view].toLowerCase()} · operação direta · timezone de referência: {timezone}</p>
   </div>
 }
@@ -398,6 +470,27 @@ function buildRows(view, data) {
 
 function pushGrouped(map, key, value) { if (key == null) return; const values = map.get(key) || []; values.push(value); map.set(key, values) }
 function pushGroupedUnique(map, key, value) { if (key == null) return; const values = map.get(key) || []; if (!values.some((item) => item.id === value.id)) values.push(value); map.set(key, values) }
+
+function matchesFilters(row, query, filters, issues) {
+  const normalizedQuery = query.trim().toLocaleLowerCase('pt-BR')
+  const allocations = [...(row.allocations || []), ...(row.children || []).flatMap((child) => child.allocations || [])]
+  const allocationIds = new Set(allocations.map((allocation) => allocation.id))
+  const searchable = [row.label, row.secondary, ...allocations.map((allocation) => allocation.displayName)].filter(Boolean).join(' ').toLocaleLowerCase('pt-BR')
+  const relatedIssues = issues.filter((issue) => allocationIds.has(issue.id) || issue.projectId === row.project?.id || issue.relatedIds?.some((id) => allocationIds.has(id)))
+  const hasConflict = Boolean(row.hasConflict) || allocations.some((allocation) => hasConflictForAllocation(allocation, issues))
+  const hasPending = Boolean(row.hasNoResources) || relatedIssues.some((issue) => issue.severity === 'PENDING')
+  if (normalizedQuery && !searchable.includes(normalizedQuery)) return false
+  if (filters.conflicts && !hasConflict) return false
+  if (filters.pending && !hasPending) return false
+  if (filters.withoutResources && !row.hasNoResources) return false
+  return true
+}
+
+function hasConflictForAllocation(allocation, issues) {
+  return issues.some((issue) => issue.severity === 'ALERT' && (
+    issue.id === allocation.id || issue.allocationId === allocation.id || issue.allocationIds?.includes(allocation.id) || issue.relatedAllocationIds?.includes(allocation.id) || issue.relatedIds?.includes(allocation.id) || (issue.projectId === allocation.projectId && issue.resourceId === allocation.resourceId)
+  ))
+}
 
 function safeGeometry(startDate, endDate, from, to, dayWidth) {
   try { return dateToGeometry(startDate, endDate, { originDate: from, dayWidth, visibleStartDate: from, visibleEndDate: to }) } catch { return null }

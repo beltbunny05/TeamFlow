@@ -21,7 +21,7 @@ describe('estrutura visual da timeline', () => {
     render(<TimelineView data={data()} timezone="UTC" />)
 
     expect(screen.getByRole('region', { name: 'Timeline de projetos' })).toBeInTheDocument()
-    expect(screen.getByText('Projeto Alfa')).toBeInTheDocument()
+    expect(screen.getAllByText('Projeto Alfa')).not.toHaveLength(0)
     expect(screen.getAllByText('03')).not.toHaveLength(0)
     expect(document.querySelectorAll('.timeline-allocation')).toHaveLength(1)
     expect(document.querySelector('.timeline-allocation')).toHaveStyle({ width: '72px' })
@@ -208,6 +208,57 @@ describe('estrutura visual da timeline', () => {
     expect(onPreference).toHaveBeenCalledWith('density', 'spacious')
     expect(onPreference).toHaveBeenCalledWith('dayWidth', 80)
     expect(onReset).toHaveBeenCalledOnce()
+  })
+
+  it('consulta semana, mês e períodos consecutivos sem buscar ao alternar a visão', async () => {
+    const fetcher = vi.fn().mockResolvedValue(data())
+    render(<TimelinePanel fetcher={fetcher} initialContext={{ from: '2027-02-15', to: '2027-02-28', scale: 'monthly' }} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Semana' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    expect(fetcher.mock.calls[1][0]).toEqual({ from: '2027-02-15', to: '2027-02-21' })
+    fireEvent.click(screen.getByRole('button', { name: 'Próximo período' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
+    expect(fetcher.mock.calls[2][0]).toEqual({ from: '2027-02-22', to: '2027-02-28' })
+    fireEvent.click(screen.getByRole('button', { name: 'Mês' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4))
+    expect(fetcher.mock.calls[3][0]).toEqual({ from: '2027-02-01', to: '2027-02-28' })
+  })
+
+  it('aceita intervalo personalizado e busca somente após um intervalo válido', async () => {
+    const fetcher = vi.fn().mockResolvedValue(data())
+    render(<TimelinePanel fetcher={fetcher} initialContext={{ from: '2028-02-01', to: '2028-02-29', scale: 'monthly' }} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Personalizado' }))
+    await waitFor(() => expect(screen.getByLabelText('Início do período personalizado')).toBeInTheDocument())
+    const callsBeforeInput = fetcher.mock.calls.length
+    fireEvent.change(screen.getByLabelText('Início do período personalizado'), { target: { value: '2028-03-01' } })
+    expect(fetcher).toHaveBeenCalledTimes(callsBeforeInput)
+    fireEvent.change(screen.getByLabelText('Fim do período personalizado'), { target: { value: '2028-03-02' } })
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(callsBeforeInput + 1))
+    expect(fetcher.mock.calls.at(-1)[0]).toEqual({ from: '2028-03-01', to: '2028-03-02' })
+  })
+
+  it('aplica busca e filtros locais sem nova requisição ao backend', async () => {
+    const fetcher = vi.fn().mockResolvedValue(data({
+      projects: [
+        { id: 'project-1', identification: 'Projeto Alfa', plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-03', allocationIds: ['allocation-1'], proposalAllocationIds: [] },
+        { id: 'project-2', identification: 'Projeto Beta', plannedStartDate: '2027-03-02', plannedEndDate: '2027-03-03', allocationIds: [], proposalAllocationIds: [] },
+      ],
+      issues: [{ id: 'issue-1', severity: 'ALERT', type: 'OVERLAPPING_ALLOCATION', projectId: 'project-1', resourceId: 'team-1', relatedIds: ['allocation-1'], source: 'DIRECT' }],
+    }))
+    render(<TimelinePanel fetcher={fetcher} />)
+    await waitFor(() => expect(screen.getAllByText('Projeto Beta')).not.toHaveLength(0))
+    fireEvent.change(screen.getByLabelText('Buscar na timeline'), { target: { value: 'Beta' } })
+    expect(screen.getAllByText('Projeto Beta')).not.toHaveLength(0)
+    expect(screen.queryByText('Projeto Alfa')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Buscar na timeline'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }))
+    fireEvent.click(screen.getByLabelText('Com conflitos'))
+    expect(screen.getAllByText('Projeto Alfa')).not.toHaveLength(0)
+    expect(screen.queryByText('Projeto Beta')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
   it('permite ajustar a coluna de projetos por teclado', () => {

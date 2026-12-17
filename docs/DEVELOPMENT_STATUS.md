@@ -676,3 +676,13 @@ Regressão técnica final: Identity 1/1, Team 5/5, Project 6/6 e Planning 50/50 
 Foi corrigida uma proteção de compatibilidade: `periodMode` nulo ou ausente em uma participação existente não altera silenciosamente `INHERITED` para `CUSTOM`. Os avisos de Hikari/Surefire observados ocorrem durante o encerramento dos bancos efêmeros do Testcontainers; não produziram falhas nos relatórios. Ryuk permaneceu habilitado e não foram observados containers efêmeros órfãos. A timeline hierárquica e os menus contextuais são tratados na seção vigente da Etapa 37.5.
 
 Regressão de encerramento em 16/12/2026: os cenários A–I foram aprovados no run `1797440245` e J–R no run `1797440299`, com os resultados preservados em `tests/distributed/results/`. As capacidades hierárquicas e contextuais foram posteriormente entregues na Etapa 37.5; permanecem reservados somente os itens explicitamente indicados na seção vigente.
+
+## Etapa 37.6 — toolbar e navegação temporal — 2026-12-17
+
+Implementada a toolbar temporal da timeline com escalas segmentadas de Semana, Mês e Trimestre, intervalo Personalizado, período anterior/seguinte e Hoje. Mês permanece como escala padrão. O intervalo personalizado é inclusivo e só substitui o período consultado quando está válido; durante a edição de um intervalo inválido, a interface preserva a última geometria válida e apresenta o diagnóstico sem emitir uma requisição inválida.
+
+A consulta do `GET /planning/timeline` passou a usar o período selecionado. Busca e filtros contextuais são locais sobre o agregado carregado e não provocam chamadas adicionais. O contexto de escala e intervalo personalizado foi incluído na navegação contextual existente, preservando retorno ao Planejamento, preferências, visão, zoom, densidade, rolagem e linhas expandidas. Nenhum contrato backend ou dado operacional foi alterado.
+
+A toolbar preserva `Localizar compromisso`, as visões de Projetos/Equipes/Funcionários, densidade, zoom e redimensionamento da coluna. Os controles reutilizam componentes e tokens existentes do Design System; drag-and-drop, resize de barras e seleção coletiva permanecem reservados à Etapa 37.7.
+
+Validação executada: frontend 66/66 testes aprovados em 7 arquivos, incluindo transições semana/mês, períodos consecutivos, intervalo personalizado, busca/filtros sem requisição redundante e intervalo inválido; build Vite aprovado; `git diff --check` aprovado. A validação visual em navegador real após a toolbar não foi executada nesta sessão; alinhamento físico de sticky, calendário e coluna fixa permanece pendente de confirmação manual.

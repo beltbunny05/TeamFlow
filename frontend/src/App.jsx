@@ -38,7 +38,7 @@ function locationState() {
 
 function readPlanningContext(params) {
   const context = {}
-  for (const key of ['from', 'to', 'view', 'density']) if (params.get(key)) context[key] = params.get(key)
+  for (const key of ['from', 'to', 'view', 'density', 'scale', 'customStart', 'customEnd']) if (params.get(key)) context[key] = params.get(key)
   for (const key of ['dayWidth', 'resourceWidth', 'scrollLeft', 'scrollTop']) {
     const value = Number(params.get(key))
     if (Number.isFinite(value)) context[key] = value

@@ -525,3 +525,18 @@ Os cenários distribuídos A–I foram executados por `tests/distributed/run-sag
 O cenário I/R terminou em `RECOVERY_REQUIRED` por revisão obsoleta, preservando a alteração posterior; isso é o resultado esperado, não uma falha. Durante o teardown do Testcontainers foram observados avisos de validação de conexões Hikari fechadas e espera do Surefire; os relatórios finais permaneceram verdes. A validação visual manual foi confirmada pelo usuário nesta etapa.
 
 Reexecução de encerramento em 16/12/2026: A–I aprovados no run `1797440245` e J–R aprovados no run `1797440299`. O preflight CORS autorizou `If-Match` para `http://localhost:5173` e rejeitou `http://evil.example` com HTTP 403. A consulta real de timeline não encontrou alocações incompletas de `periodMode`.
+
+### Etapa 37.6 — toolbar e navegação temporal
+
+Os testes frontend cobrem:
+
+- escalas Semana, Mês, Trimestre e intervalo personalizado;
+- navegação para o período anterior e seguinte, incluindo mudança de mês;
+- preservação do período consultado ao alternar escalas;
+- rejeição visual de intervalo personalizado invertido sem chamada inválida;
+- busca e filtros locais sem nova requisição ao backend;
+- continuidade das funções existentes de visão, localização do compromisso, densidade, zoom e restauração.
+
+Resultado desta implementação: `cd frontend && npm test -- --run` — 7 arquivos e 66 testes aprovados; `npm run build` — aprovado; `git diff --check` — aprovado.
+
+Limitações: os testes em jsdom não comprovam a geometria física do cabeçalho sticky, a sincronização visual entre calendário e coluna fixa, nem o comportamento de rolagem em larguras reais. A validação visual da toolbar em navegador real deve confirmar esses pontos nas densidades compacta, equilibrada e espaçosa e nas visões de Projetos, Equipes e Funcionários. A Etapa 37.7 não foi iniciada.
