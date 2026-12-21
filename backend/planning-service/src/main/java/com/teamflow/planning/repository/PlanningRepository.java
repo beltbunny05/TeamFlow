@@ -155,9 +155,10 @@ public class PlanningRepository {
         String status = r.durationDays() == null ? "PENDING" : "CONFIRMED";
         jdbc.update("""
                 INSERT INTO transports (id, organization_id, resource_type, resource_id, origin, destination,
-                    start_date, duration_days, arrival_date, status, created_at, updated_at, revision)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-                """, id, org, r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now, now);
+                    start_date, duration_days, arrival_date, status, created_at, updated_at, revision,
+                    origin_project_id, destination_project_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """, id, org, r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now, now, r.originProjectId(), r.destinationProjectId());
         bumpRevision(org); return transport(org, id).orElseThrow();
     }
 
@@ -167,8 +168,8 @@ public class PlanningRepository {
     public TransportResponse updateTransport(UUID org, UUID id, TransportUpdateRequest r, OffsetDateTime expected) {
         LocalDate arrival = r.durationDays() == null ? null : r.startDate().plusDays(r.durationDays());
         String status = r.durationDays() == null ? "PENDING" : "CONFIRMED";
-        String sql = "UPDATE transports SET resource_type=?, resource_id=?, origin=?, destination=?, start_date=?, duration_days=?, arrival_date=?, status=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED'" + (expected == null ? "" : " AND updated_at=?");
-        List<Object> p = new ArrayList<>(List.of(r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now(), org, id)); if (expected != null) p.add(expected);
+        String sql = "UPDATE transports SET resource_type=?, resource_id=?, origin=?, destination=?, start_date=?, duration_days=?, arrival_date=?, status=?, origin_project_id=?, destination_project_id=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED'" + (expected == null ? "" : " AND updated_at=?");
+        List<Object> p = new ArrayList<>(Arrays.asList(r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, r.originProjectId(), r.destinationProjectId(), now(), org, id)); if (expected != null) p.add(expected);
         if (jdbc.update(sql, p.toArray()) == 0) throw new OptimisticLockingFailureException("Transport was changed or cancelled");
         bumpRevision(org); return transport(org, id).orElseThrow();
     }
@@ -176,8 +177,8 @@ public class PlanningRepository {
     public TransportResponse updateDirectTransport(UUID org, UUID id, DirectTransportUpdateRequest r) {
         LocalDate arrival = r.durationDays() == null ? null : r.startDate().plusDays(r.durationDays());
         String status = r.durationDays() == null ? "PENDING" : "CONFIRMED";
-        if (jdbc.update("UPDATE transports SET resource_type=?, resource_id=?, origin=?, destination=?, start_date=?, duration_days=?, arrival_date=?, status=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?",
-                r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, now(), org, id, r.expectedRevision()) == 0) {
+        if (jdbc.update("UPDATE transports SET resource_type=?, resource_id=?, origin=?, destination=?, start_date=?, duration_days=?, arrival_date=?, status=?, origin_project_id=?, destination_project_id=?, updated_at=?, revision=revision+1 WHERE organization_id=? AND id=? AND status <> 'CANCELLED' AND revision=?",
+                r.resourceType(), r.resourceId(), r.origin(), r.destination(), r.startDate(), r.durationDays(), arrival, status, r.originProjectId(), r.destinationProjectId(), now(), org, id, r.expectedRevision()) == 0) {
             throw new OptimisticLockingFailureException("Transport revision is stale or transport was cancelled");
         }
         bumpRevision(org); return transport(org, id).orElseThrow();
@@ -246,7 +247,7 @@ public class PlanningRepository {
                 rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), rs.getBoolean("fixed"), rs.getString("status"),
                 rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision"), members, rs.getString("period_mode"));
     }
-    private TransportResponse transportRow(ResultSet rs, int ignored) throws java.sql.SQLException { return new TransportResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getString("resource_type"), rs.getObject("resource_id", UUID.class), rs.getString("origin"), rs.getString("destination"), rs.getObject("start_date", LocalDate.class), (Integer) rs.getObject("duration_days"), rs.getObject("arrival_date", LocalDate.class), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision")); }
+    private TransportResponse transportRow(ResultSet rs, int ignored) throws java.sql.SQLException { return new TransportResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getString("resource_type"), rs.getObject("resource_id", UUID.class), rs.getString("origin"), rs.getString("destination"), rs.getObject("start_date", LocalDate.class), (Integer) rs.getObject("duration_days"), rs.getObject("arrival_date", LocalDate.class), rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("revision"), rs.getObject("origin_project_id", UUID.class), rs.getObject("destination_project_id", UUID.class)); }
     private AllocationExceptionResponse exceptionRow(ResultSet rs, int ignored) throws java.sql.SQLException { return new AllocationExceptionResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getObject("allocation_id", UUID.class), rs.getObject("employee_id", UUID.class), rs.getString("kind"), rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class), rs.getObject("target_project_id", UUID.class), rs.getObject("target_start_date", LocalDate.class), rs.getObject("target_end_date", LocalDate.class), rs.getString("reason"), rs.getObject("created_at", OffsetDateTime.class)); }
     private ProposalResponse proposalRow(ResultSet rs, int ignored) throws java.sql.SQLException { try { JsonNode payload = new com.fasterxml.jackson.databind.ObjectMapper().readTree(rs.getString("payload")); return new ProposalResponse(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class), rs.getLong("version"), rs.getString("status"), payload.path("explanation").asText("Proposta de planejamento"), rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), rs.getLong("base_revision"), payload); } catch (java.io.IOException e) { throw new IllegalStateException("Invalid proposal payload", e); } }
     private String quote(String value) { return new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(value).toString(); }

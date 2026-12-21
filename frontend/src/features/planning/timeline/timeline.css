@@ -89,8 +89,18 @@
 .timeline-unavailability { position: absolute; top: 0; bottom: 0; z-index: var(--layer-content); border-left: 2px solid var(--color-unavailable); background: rgb(107 114 128 / 14%); pointer-events: none; }
 .timeline-transport-row { min-height: 34px; --timeline-row-height: 34px; }
 .timeline-transport-row .timeline-resource-cell { min-height: 34px; }
-.timeline-transport { position: absolute; z-index: var(--layer-content); display: inline-flex; height: 24px; align-items: center; gap: 4px; overflow: hidden; padding: 0 7px; border: 1px solid var(--color-text-secondary); color: var(--color-primary); background: var(--color-surface-secondary); font-family: var(--font-mono); font-size: 10px; white-space: nowrap; }
-.timeline-pending-transport { position: absolute; top: 8px; z-index: var(--layer-content); display: inline-flex; width: 22px; height: 20px; align-items: center; justify-content: center; border: 1px solid var(--color-warning); color: var(--color-warning); background: var(--color-surface); }
+.timeline-transport { position: absolute; z-index: var(--layer-content); display: inline-flex; height: 24px; align-items: center; gap: 4px; overflow: hidden; padding: 0 7px; border: 1px solid var(--color-text-secondary); color: var(--color-primary); background: var(--color-surface-secondary); font-family: var(--font-mono); font-size: 10px; white-space: nowrap; cursor: pointer; transition: box-shadow var(--motion-hover) var(--motion-ease), transform var(--motion-hover) var(--motion-ease); }
+.timeline-pending-transport { position: absolute; top: 8px; z-index: var(--layer-content); display: inline-flex; width: 22px; height: 20px; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--color-warning); color: var(--color-warning); background: var(--color-surface); cursor: pointer; }
+.timeline-transport:hover, .timeline-transport:focus-visible, .timeline-pending-transport:hover, .timeline-pending-transport:focus-visible { z-index: var(--layer-conflict); box-shadow: var(--elevation-functional); transform: translateY(-4px); outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.timeline-transport.is-selected, .timeline-pending-transport.is-selected { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.timeline-transport.is-preview { opacity: .82; }
+.timeline-transport.is-conflict { border-color: var(--conflict-border); color: var(--conflict-text); background: var(--conflict-background); box-shadow: var(--conflict-shadow); }
+.timeline-transport .timeline-resize-handle { opacity: 0; }
+.timeline-transport:hover .timeline-resize-handle, .timeline-transport:focus-visible .timeline-resize-handle, .timeline-transport.is-preview .timeline-resize-handle { opacity: 1; }
+.timeline-pending-outside { left: var(--space-3); width: auto; gap: 4px; padding-inline: 6px; }
+.timeline-connections { position: absolute; inset: 0; z-index: var(--layer-content); width: var(--timeline-track-width); height: 100%; overflow: visible; pointer-events: none; }
+.timeline-connections line { stroke: var(--color-warning); stroke-width: 1.5; }
+.timeline-connections circle { fill: var(--color-warning); }
 .timeline-pending-outside { position: static; width: auto; padding: 0 6px; gap: 4px; font-family: var(--font-ui); font-size: var(--font-size-xs); }
 .timeline-caption { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-5); color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-xs); }
 .timeline-caption-icon { width: 7px; height: 7px; background: var(--color-accent); }
@@ -122,5 +132,5 @@
 .timeline-filter-wrap fieldset { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
 .timeline-filter-wrap legend { margin-bottom: var(--space-2); color: var(--color-primary); font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); }
 .timeline-filter-wrap label { display: flex; align-items: center; gap: var(--space-2); color: var(--color-primary); font-size: var(--font-size-sm); }
-@media (prefers-reduced-motion: reduce) { .timeline-allocation { transition: none; transform: none !important; } }
+@media (prefers-reduced-motion: reduce) { .timeline-allocation, .timeline-transport, .timeline-pending-transport { transition: none; transform: none !important; } }
 @media (max-width: 1100px) { .timeline-controls { align-items: flex-start; } .timeline-custom-range { flex-wrap: wrap; } }

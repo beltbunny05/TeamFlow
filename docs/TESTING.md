@@ -547,6 +547,19 @@ Foram adicionadas regressões para o cabeçalho mensal em intervalo trimestral a
 
 Também foi validada a estrutura CSS da toolbar com quebra por grupos, `min-width: 0`, preservação dos grupos funcionais e ausência de overflow horizontal próprio.
 
+## Etapa 37.8 — transportes e conexões visuais
+
+Regressões adicionadas ao frontend cobrem transporte pendente sem duração inventada, menu contextual, confirmação de edição, transporte confirmado com snap e persistência somente no fim do gesto, resize, cancelamento, conexões por associação explícita e ausência de conexão inferida. A API também é testada com revisão, contexto de projeto e corpo de exclusão.
+
+Resultados reais desta etapa:
+
+- `cd frontend && npm test -- --run`: 7 arquivos, **77/77 testes aprovados**.
+- `cd frontend && npm run build`: build Vite aprovado.
+- Planning Service em `maven:3.9.11-eclipse-temurin-21`, com socket Docker e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`: **50 testes, 0 falhas, 0 erros**; Flyway aplicou oito migrations, incluindo V8.
+- `git diff --check`: executado ao final da implementação.
+
+Não houve validação visual/física em navegador real nesta sessão. Portanto, clipping, sticky, alinhamento de conexões durante scroll/zoom, auto-scroll e comportamento em resoluções reais continuam pendentes de roteiro manual. Não foram executados smoke REST ou rebuild Docker final após a implementação desta etapa.
+
 Resultado: `cd frontend && npm test -- --run` — 7 arquivos e 68 testes aprovados; `npm run build` e `git diff --check` devem ser executados novamente após qualquer alteração subsequente. A validação visual deve ser feita em 1920×1080, 1440×900, 1366×768 e 1024×768, com sidebar expandida e compacta.
 
 ### Etapa 37.7 — interação e persistência

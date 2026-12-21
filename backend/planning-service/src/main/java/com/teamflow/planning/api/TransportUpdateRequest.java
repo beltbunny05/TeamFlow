@@ -10,5 +10,9 @@ import java.util.UUID;
 public record TransportUpdateRequest(@NotNull UUID resourceId, @NotNull String resourceType,
                                      @NotBlank String origin, @NotBlank String destination,
                                      @NotNull LocalDate startDate, @Min(1) Integer durationDays,
-                                     OffsetDateTime expectedUpdatedAt) {
+                                     OffsetDateTime expectedUpdatedAt, UUID originProjectId, UUID destinationProjectId) {
+    public TransportUpdateRequest(UUID resourceId, String resourceType, String origin, String destination,
+                                  LocalDate startDate, Integer durationDays, OffsetDateTime expectedUpdatedAt) {
+        this(resourceId, resourceType, origin, destination, startDate, durationDays, expectedUpdatedAt, null, null);
+    }
 }

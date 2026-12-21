@@ -4,9 +4,10 @@ import { ErrorMessage } from '../../components/Feedback'
 import { LoadingState } from '../../components/ui/DataDisplay'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog, Modal } from '../../components/ui/Overlay'
+import { DateInput, FormField, Input } from '../../components/ui/Form'
 import { PROJECT_API_URL } from '../../app/config'
 import { request } from '../../services/httpClient'
-import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, deleteDirectAllocation, isPendingOperation, resolveOperation, updateDirectAllocation, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
+import { createIdempotencyKey, createUnifiedProject, deleteUnifiedProject, deleteDirectAllocation, deleteDirectTransport, isPendingOperation, resolveOperation, updateDirectAllocation, updateDirectTransport, updateUnifiedProject, waitForOperation } from '../../services/planningApi'
 import { loadPlanningCatalog, projectEditMode, projectToUnifiedValue, UnifiedProjectForm } from '../projects/UnifiedProjectForm'
 import { TimelinePanel } from './timeline/Timeline'
 
@@ -25,6 +26,10 @@ export function PlanningPage({ initialContext = null }) {
   const [error, setError] = useState('')
   const [timelineRefreshKey, setTimelineRefreshKey] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [transportModalOpen, setTransportModalOpen] = useState(false)
+  const [transportForm, setTransportForm] = useState(null)
+  const [transportDeleteTarget, setTransportDeleteTarget] = useState(null)
+  const [transportDeleting, setTransportDeleting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const createMenuRef = useRef(null)
   const createMenuCloseTimer = useRef(null)
@@ -107,6 +112,40 @@ export function PlanningPage({ initialContext = null }) {
       setTimelineRefreshKey((value) => value + 1)
     } catch (removeError) { setError(removeError.message) }
   }
+  const openTransportEditor = (transport) => {
+    setError(''); setSaveState(null); setTransportForm({ ...transport, durationDays: transport.durationDays == null ? '' : String(transport.durationDays) }); setTransportModalOpen(true)
+  }
+  const saveTransport = async (event) => {
+    event.preventDefault()
+    if (!transportForm) return
+    setSaving(true); setError(''); setSaveState('SAVING')
+    try {
+      const key = createIdempotencyKey('update-transport')
+      const payload = {
+        resourceType: transportForm.resourceType, resourceId: transportForm.resourceId,
+        origin: transportForm.origin.trim(), destination: transportForm.destination.trim(),
+        startDate: transportForm.startDate, durationDays: transportForm.durationDays === '' ? null : Number(transportForm.durationDays),
+        expectedRevision: transportForm.revision,
+        originProjectId: transportForm.originProjectId || null, destinationProjectId: transportForm.destinationProjectId || null,
+      }
+      const result = await updateDirectTransport(transportForm.id, payload, { idempotencyKey: key, revision: transportForm.revision })
+      const finalResult = await resolveOperation(result, { idempotencyKey: key })
+      if (['FAILED', 'RECOVERY_REQUIRED', 'COMPENSATED'].includes(finalResult?.status)) throw new Error(finalResult.errorMessage || 'O transporte exige recuperação.')
+      setSaveState('SAVED'); setTransportModalOpen(false); setTransportForm(null); setTimelineRefreshKey((value) => value + 1)
+    } catch (saveError) { setError(saveError.message); setSaveState(null) } finally { setSaving(false) }
+  }
+  const requestTransportCancel = (transport) => setTransportDeleteTarget(transport)
+  const cancelTransport = async () => {
+    if (!transportDeleteTarget || transportDeleting) return
+    setTransportDeleting(true); setError('')
+    try {
+      const key = createIdempotencyKey('cancel-transport')
+      const result = await deleteDirectTransport(transportDeleteTarget.id, { idempotencyKey: key, body: { expectedRevision: transportDeleteTarget.revision }, revision: transportDeleteTarget.revision })
+      const finalResult = await resolveOperation(result, { idempotencyKey: key })
+      if (['FAILED', 'RECOVERY_REQUIRED', 'COMPENSATED'].includes(finalResult?.status)) throw new Error(finalResult.errorMessage || 'O cancelamento exige recuperação.')
+      setTransportDeleteTarget(null); setTimelineRefreshKey((value) => value + 1)
+    } catch (cancelError) { setError(cancelError.message) } finally { setTransportDeleting(false) }
+  }
   const persistTimelineMutations = async (commands) => {
     if (!commands?.length) return
     setError(''); setSaveState('SAVING')
@@ -117,7 +156,9 @@ export function PlanningPage({ initialContext = null }) {
         const key = createIdempotencyKey(command.kind === 'project' ? 'timeline-project' : 'timeline-allocation')
         const result = command.kind === 'project'
           ? await updateUnifiedProject(command.target.id, { mode: command.mode, expectedProjectRevision: command.target.revision, plannedStartDate: command.startDate, plannedEndDate: command.endDate }, { idempotencyKey: key, revision: command.target.revision })
-          : await updateDirectAllocation(command.target.id, { projectId: command.target.projectId, resourceType: command.target.resourceType, resourceId: command.target.resourceId, startDate: command.startDate, endDate: command.endDate, periodMode: command.target.periodMode, expectedRevision: command.target.revision }, { idempotencyKey: key })
+          : command.kind === 'allocation'
+            ? await updateDirectAllocation(command.target.id, { projectId: command.target.projectId, resourceType: command.target.resourceType, resourceId: command.target.resourceId, startDate: command.startDate, endDate: command.endDate, periodMode: command.target.periodMode, expectedRevision: command.target.revision }, { idempotencyKey: key })
+            : await updateDirectTransport(command.target.id, { resourceType: command.target.resourceType, resourceId: command.target.resourceId, origin: command.target.origin, destination: command.target.destination, startDate: command.startDate, durationDays: command.durationDays, originProjectId: command.target.originProjectId || null, destinationProjectId: command.target.destinationProjectId || null, expectedRevision: command.target.revision }, { idempotencyKey: key, revision: command.target.revision })
         const finalResult = await resolveOperation(result, { idempotencyKey: key })
         if (['FAILED', 'RECOVERY_REQUIRED', 'COMPENSATED'].includes(finalResult?.status)) throw new Error(finalResult.errorMessage || 'A operação de timeline exige recuperação.')
         const resultStatus = finalResult?.persistenceStatus || finalResult?.result?.persistenceStatus
@@ -140,9 +181,19 @@ export function PlanningPage({ initialContext = null }) {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} onTimelineMutation={persistTimelineMutations} />
+    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} onTransportEdit={openTransportEditor} onTransportCancel={requestTransportCancel} onTimelineMutation={persistTimelineMutations} />
     <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
+    <Modal open={transportModalOpen} title="Editar transporte" onClose={() => { if (!saving) { setTransportModalOpen(false); setTransportForm(null) } }}>
+      <form className="transport-editor-form" onSubmit={saveTransport}>
+        <FormField label="Origem" required><Input value={transportForm?.origin || ''} onChange={(event) => setTransportForm((current) => ({ ...current, origin: event.target.value }))} required /></FormField>
+        <FormField label="Destino" required><Input value={transportForm?.destination || ''} onChange={(event) => setTransportForm((current) => ({ ...current, destination: event.target.value }))} required /></FormField>
+        <FormField label="Data de saída" required><DateInput value={transportForm?.startDate || ''} onChange={(event) => setTransportForm((current) => ({ ...current, startDate: event.target.value }))} required /></FormField>
+        <FormField label="Duração em dias" description="Deixe vazio para manter o transporte pendente."><Input type="number" min="1" step="1" value={transportForm?.durationDays ?? ''} onChange={(event) => setTransportForm((current) => ({ ...current, durationDays: event.target.value }))} /></FormField>
+        <div className="ui-modal-actions"><Button variant="secondary" onClick={() => { setTransportModalOpen(false); setTransportForm(null) }} disabled={saving}>Cancelar</Button><Button type="submit" loading={saving}>Confirmar transporte</Button></div>
+      </form>
+    </Modal>
     <ConfirmDialog open={Boolean(deleteTarget)} title="Excluir projeto" confirmLabel="Excluir projeto" loading={deleting} onClose={() => setDeleteTarget(null)} onConfirm={removeProject} description={`O projeto “${deleteTarget?.identification || ''}” será excluído logicamente. Os dados históricos serão preservados.`} />
+    <ConfirmDialog open={Boolean(transportDeleteTarget)} title="Cancelar transporte" confirmLabel="Cancelar transporte" loading={transportDeleting} onClose={() => setTransportDeleteTarget(null)} onConfirm={cancelTransport} description="O transporte será cancelado logicamente e permanecerá no histórico operacional." />
   </section>
 }
 

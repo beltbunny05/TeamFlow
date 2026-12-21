@@ -58,7 +58,7 @@ export async function updateDirectTransport(transportId, payload, options = {}) 
 }
 
 export async function deleteDirectTransport(transportId, options = {}) {
-  return request(PLANNING_API_URL, `/planning/direct/transports/${transportId}`, { method: 'DELETE', headers: headers(options) })
+  return request(PLANNING_API_URL, `/planning/direct/transports/${transportId}`, { method: 'DELETE', headers: headers(options), body: JSON.stringify(options.body || { expectedRevision: options.revision }) })
 }
 
 export function isPendingOperation(result) {

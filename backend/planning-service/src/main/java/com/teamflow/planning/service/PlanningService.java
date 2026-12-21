@@ -540,7 +540,8 @@ public class PlanningService {
         return executeOperation(org, "CREATE_DIRECT_TRANSPORT", idempotencyKey, correlationId, request, TransportResponse.class, () -> {
             repo.lockOrganization(org);
             validateResourceReference(org, normalizeType(request.resourceType()), request.resourceId());
-            TransportResponse transport = repo.saveTransport(org, new TransportRequest(normalizeType(request.resourceType()), request.resourceId(), request.origin().trim(), request.destination().trim(), request.startDate(), request.durationDays()));
+            validateProjectContext(org, request.originProjectId(), request.destinationProjectId());
+            TransportResponse transport = repo.saveTransport(org, new TransportRequest(normalizeType(request.resourceType()), request.resourceId(), request.origin().trim(), request.destination().trim(), request.startDate(), request.durationDays(), request.originProjectId(), request.destinationProjectId()));
             refreshDiagnosticsForResource(org, transport.resourceType(), transport.resourceId());
             return transport;
         });
@@ -552,6 +553,7 @@ public class PlanningService {
         return executeOperation(org, "UPDATE_DIRECT_TRANSPORT", idempotencyKey, correlationId, Map.of("transportId", id, "request", request), TransportResponse.class, () -> {
             repo.lockOrganization(org);
             validateResourceReference(org, normalizeType(request.resourceType()), request.resourceId());
+            validateProjectContext(org, request.originProjectId(), request.destinationProjectId());
             TransportResponse transport = repo.updateDirectTransport(org, id, request);
             refreshDiagnosticsForResource(org, transport.resourceType(), transport.resourceId());
             return transport;
@@ -575,6 +577,12 @@ public class PlanningService {
         if (resourceId == null || origin == null || origin.isBlank() || destination == null || destination.isBlank()) throw new IllegalArgumentException("Transport resource and route are required");
         if (origin.trim().equalsIgnoreCase(destination.trim())) throw new IllegalArgumentException("origin and destination must differ");
         if (durationDays != null && durationDays < 1) throw new IllegalArgumentException("durationDays must be positive");
+    }
+
+    private void validateProjectContext(UUID org, UUID originProjectId, UUID destinationProjectId) {
+        if (projects == null) return;
+        if (originProjectId != null) requireProjects().get(org, originProjectId);
+        if (destinationProjectId != null) requireProjects().get(org, destinationProjectId);
     }
 
     private void refreshDiagnosticsForResource(UUID org, String resourceType, UUID resourceId) {
@@ -794,7 +802,10 @@ public class PlanningService {
         repo.lockOrganization(org);
         validateResourceReference(org, request.resourceType(), request.resourceId());
         if (request.origin().trim().equalsIgnoreCase(request.destination().trim())) throw new IllegalArgumentException("origin and destination must differ");
-        return repo.updateTransport(org, id, new TransportUpdateRequest(request.resourceId(), normalizeType(request.resourceType()), request.origin().trim(), request.destination().trim(), request.startDate(), request.durationDays(), request.expectedUpdatedAt()), request.expectedUpdatedAt());
+        TransportResponse current = repo.transport(org, id).orElseThrow(() -> new NoSuchElementException("Transport not found"));
+        return repo.updateTransport(org, id, new TransportUpdateRequest(request.resourceId(), normalizeType(request.resourceType()), request.origin().trim(), request.destination().trim(), request.startDate(), request.durationDays(), request.expectedUpdatedAt(),
+                request.originProjectId() == null ? current.originProjectId() : request.originProjectId(),
+                request.destinationProjectId() == null ? current.destinationProjectId() : request.destinationProjectId()), request.expectedUpdatedAt());
     }
 
     @Transactional

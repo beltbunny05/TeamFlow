@@ -84,6 +84,10 @@ class PlanningRepositoryIntegrationTest {
                 new TransportRequest("EMPLOYEE", employeeA, "São Paulo", "Campinas", LocalDate.of(2026, 12, 4), null));
         TransportResponse confirmed = repository.saveTransport(ORGANIZATION_A,
                 new TransportRequest("TEAM", team, "Campinas", "Santos", LocalDate.of(2026, 12, 5), 2));
+        UUID originProject = UUID.randomUUID();
+        UUID destinationProject = UUID.randomUUID();
+        TransportResponse linked = repository.saveTransport(ORGANIZATION_A,
+                new TransportRequest("TEAM", team, "Santos", "Franca", LocalDate.of(2026, 12, 8), 1, originProject, destinationProject));
         AllocationExceptionResponse exception = repository.saveException(ORGANIZATION_A, allocation.id(),
                 new AllocationExceptionRequest(employeeB, "EXCLUDE", LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 2), null, null, null, "Ausência temporária"));
 
@@ -94,8 +98,10 @@ class PlanningRepositoryIntegrationTest {
                 .extracting(TransportResponse::status, TransportResponse::durationDays, TransportResponse::arrivalDate)
                 .containsExactly("PENDING", null, null);
         assertThat(confirmed.arrivalDate()).isEqualTo(LocalDate.of(2026, 12, 7));
+        assertThat(linked).extracting(TransportResponse::originProjectId, TransportResponse::destinationProjectId)
+                .containsExactly(originProject, destinationProject);
         assertThat(repository.exceptions(ORGANIZATION_A, allocation.id())).extracting(AllocationExceptionResponse::id).containsExactly(exception.id());
-        assertThat(jdbc.queryForObject("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1", Integer.class)).isEqualTo(7);
+        assertThat(jdbc.queryForObject("SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1", Integer.class)).isEqualTo(8);
     }
 
     @Test

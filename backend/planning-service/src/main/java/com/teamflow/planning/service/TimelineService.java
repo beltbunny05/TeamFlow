@@ -151,7 +151,7 @@ public class TimelineService {
     }
 
     private TimelineTransport transport(TransportResponse t, String source) {
-        return new TimelineTransport(t.id(), t.resourceType(), t.resourceId(), t.origin(), t.destination(), t.startDate(), t.durationDays(), t.arrivalDate(), t.status(), t.durationDays() == null, source);
+        return new TimelineTransport(t.id(), t.resourceType(), t.resourceId(), t.origin(), t.destination(), t.startDate(), t.durationDays(), t.arrivalDate(), t.status(), t.durationDays() == null, source, t.revision(), t.originProjectId(), t.destinationProjectId());
     }
 
     private TimelineTransport proposalTransport(ProposalItem item) {

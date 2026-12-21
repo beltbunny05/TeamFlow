@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createUnifiedProject, resolveOperation, updateDirectAllocation, updateUnifiedProject, waitForOperation } from './planningApi'
+import { createUnifiedProject, deleteDirectTransport, resolveOperation, updateDirectAllocation, updateDirectTransport, updateUnifiedProject, waitForOperation } from './planningApi'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -20,6 +20,14 @@ describe('cliente REST operacional', () => {
     expect(JSON.parse(projectRequest.body)).toMatchObject({ mode: 'MOVE', expectedProjectRevision: 4 })
     expect(allocationRequest.headers['Idempotency-Key']).toBe('allocation-key')
     expect(JSON.parse(allocationRequest.body)).toMatchObject({ expectedRevision: 7, periodMode: 'CUSTOM' })
+  })
+
+  it('envia revisão, contexto de projetos e corpo de cancelamento de transporte', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: async () => ({}) })
+    await updateDirectTransport('transport-1', { resourceType: 'TEAM', resourceId: 'team-1', origin: 'Franca', destination: 'Campinas', startDate: '2027-03-02', durationDays: 2, expectedRevision: 3, originProjectId: 'project-1', destinationProjectId: 'project-2' }, { idempotencyKey: 'transport-key', revision: 3 })
+    await deleteDirectTransport('transport-1', { idempotencyKey: 'cancel-key', revision: 4 })
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toMatchObject({ expectedRevision: 3, originProjectId: 'project-1', destinationProjectId: 'project-2' })
+    expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body)).toEqual({ expectedRevision: 4 })
   })
 
   it('acompanha 202 até estado terminal', async () => {

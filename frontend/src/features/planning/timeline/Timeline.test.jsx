@@ -103,6 +103,42 @@ describe('estrutura visual da timeline', () => {
     expect(screen.getByLabelText(/Transporte pendente: Campinas para São Paulo/)).toBeInTheDocument()
   })
 
+  it('abre o menu de transporte pendente sem criar duração visual', () => {
+    const onTransportEdit = vi.fn()
+    render(<TimelineView data={data({ transports: [{ id: 'transport-pending', resourceType: 'TEAM', resourceId: 'team-1', origin: 'Franca', destination: 'Campinas', startDate: '2027-03-02', durationDays: null, arrivalDate: null, status: 'PENDING', pending: true, revision: 2 }] })} onTransportEdit={onTransportEdit} timezone="UTC" />)
+
+    fireEvent.click(screen.getByLabelText(/Transporte pendente: Franca para Campinas/))
+    expect(screen.getByRole('menuitem', { name: 'Editar transporte' })).toBeInTheDocument()
+    expect(document.querySelector('.timeline-pending-transport')).toBeInTheDocument()
+    expect(document.querySelector('.timeline-transport')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Editar transporte' }))
+    expect(onTransportEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'transport-pending', durationDays: null }))
+  })
+
+  it('move transporte confirmado com snap diário e persiste somente no drop', async () => {
+    const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
+    const transport = { id: 'transport-1', resourceType: 'TEAM', resourceId: 'team-1', origin: 'Franca', destination: 'Campinas', startDate: '2027-03-02', durationDays: 2, arrivalDate: '2027-03-03', status: 'CONFIRMED', pending: false, revision: 4, source: 'CONFIRMED' }
+    render(<TimelineView data={data({ transports: [transport] })} onTimelineMutation={onTimelineMutation} timezone="UTC" />)
+    const marker = screen.getByLabelText(/Transporte: Franca para Campinas/)
+    fireEvent.pointerDown(marker, { button: 0, clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 172 })
+    expect(onTimelineMutation).not.toHaveBeenCalled()
+    fireEvent.pointerUp(window)
+    await waitFor(() => expect(onTimelineMutation).toHaveBeenCalledTimes(1))
+    expect(onTimelineMutation.mock.calls[0][0]).toEqual([{ kind: 'transport', target: expect.objectContaining({ id: 'transport-1' }), startDate: '2027-03-03', arrivalDate: '2027-03-04', durationDays: 2 }])
+  })
+
+  it('exibe conexão contextual somente para transporte associado a projetos', async () => {
+    const transport = { id: 'transport-linked', resourceType: 'TEAM', resourceId: 'team-1', origin: 'Franca', destination: 'Campinas', startDate: '2027-03-02', durationDays: 2, arrivalDate: '2027-03-03', status: 'CONFIRMED', pending: false, revision: 1, originProjectId: 'project-1', destinationProjectId: 'project-2' }
+    render(<TimelineView data={data({ projects: [{ ...data().projects[0], plannedStartDate: '2027-03-01', plannedEndDate: '2027-03-05' }, { id: 'project-2', identification: 'Projeto Beta', plannedStartDate: '2027-03-04', plannedEndDate: '2027-03-05', allocationIds: [], proposalAllocationIds: [] }], transports: [transport] })} onTransportEdit={vi.fn()} timezone="UTC" />)
+    const marker = screen.getByLabelText(/Transporte: Franca para Campinas/)
+    expect(document.querySelector('.timeline-connections')).not.toBeInTheDocument()
+    fireEvent.mouseEnter(marker)
+    await waitFor(() => expect(document.querySelector('.timeline-connections')).toBeInTheDocument())
+    fireEvent.mouseLeave(marker)
+    await waitFor(() => expect(document.querySelector('.timeline-connections')).not.toBeInTheDocument())
+  })
+
   it('mantém erro separado do estado vazio durante falha de carregamento', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('Planning indisponível'))
     render(<TimelinePanel fetcher={fetcher} />)

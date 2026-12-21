@@ -685,6 +685,24 @@ A consulta do `GET /planning/timeline` passou a usar o período selecionado. Bus
 
 A toolbar preserva `Localizar compromisso`, as visões de Projetos/Equipes/Funcionários, densidade, zoom e redimensionamento da coluna. Os controles reutilizam componentes e tokens existentes do Design System; drag-and-drop, resize de barras e seleção coletiva permanecem reservados à Etapa 37.7.
 
+## Etapa 37.8 — transportes e conexões visuais — 2026-12-20
+
+A Etapa 37.8 foi implementada sobre os contratos diretos e o motor de calendário existentes. A migration aditiva V8 registra associações opcionais entre transporte e projeto de origem/destino, sem criar dependência de banco entre microsserviços. A compatibilidade dos payloads legados foi preservada.
+
+Decisões registradas:
+
+- **37.8.1 — interação híbrida:** pendências usam menu contextual para completar a duração; transportes confirmados permitem mover e redimensionar com snap diário, prévia, datas resultantes, Escape e persistência ao concluir.
+- **37.8.2 — conexões contextuais:** o vínculo explícito origem → transporte → destino é desenhado em SVG fino somente no hover ou seleção, sem inferência e sem bloquear ponteiros.
+- **37.8.3 — reposicionamento assistido:** mudanças de projeto preservam os transportes existentes; eventual ajuste é explícito e direto, sem resolvedor geral.
+- **37.8.4 — representação contextual:** o mesmo identificador, período e duração são usados nas visões de Projetos, Equipes e Funcionários, evitando duplicidade.
+- **37.8.5 — transportes desnecessários:** pendências podem ser reavaliadas pelo contrato disponível; transportes confirmados são preservados e somente podem ser alterados ou cancelados por confirmação explícita.
+
+Foram implementados o marcador pendente âmbar com ícone Tabler de caminhão, barra confirmada com geometria temporal, estado de conflito baseado no status/diagnóstico retornado, menu contextual, edição, cancelamento com `ConfirmDialog`, drag-and-drop, resize e conexões explícitas. A persistência reutiliza idempotência, revisão, polling de operações e reconciliação.
+
+Evidências: frontend `77/77` testes, build Vite aprovado; Planning Service `50/50` testes aprovados em container Maven com Testcontainers e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`; migration V8 validada pelo Flyway. A validação visual e física em navegador real não foi executada nesta sessão e permanece necessária para aceite manual.
+
+Limitações reais: o contrato atual não retorna diagnóstico específico de transporte nem calcula necessidade, rota, duração ou pendência automaticamente após mudança de localidade. Conexões só aparecem quando as associações explícitas existem. Não foi implementado resolvedor geral de conflitos, atomicidade distribuída, undo/redo, mapas ou cálculo de rotas.
+
 Validação executada: frontend 66/66 testes aprovados em 7 arquivos, incluindo transições semana/mês, períodos consecutivos, intervalo personalizado, busca/filtros sem requisição redundante e intervalo inválido; build Vite aprovado; `git diff --check` aprovado. A validação visual em navegador real após a toolbar não foi executada nesta sessão; alinhamento físico de sticky, calendário e coluna fixa permanece pendente de confirmação manual.
 
 ### Refinamentos de usabilidade — 2026-12-17
