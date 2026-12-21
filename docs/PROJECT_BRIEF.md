@@ -442,3 +442,7 @@ As mudanças propostas permanecem em rascunho até aprovação. Compromissos fix
 ### Transição operacional — Etapa 37.0
 
 As decisões R01–R22 de `docs/OPERATIONAL_REDESIGN.md` representam a direção funcional vigente para a próxima evolução: edição direta, persistência automática de conflitos e algoritmo acionado explicitamente para resolução. O texto histórico acima permanece preservado como contexto das decisões anteriores. A transição não altera requisitos, contratos ou dados automaticamente; o inventário e a ordem de migração estão em `docs/MIGRATION_PLAN.md`.
+
+### Consolidação da Etapa 37.8
+
+O fluxo atual permite iniciar um projeto informando somente seu nome. Datas recebem uma referência automática de cinco dias inclusivos, e a localidade pode ser preenchida posteriormente. A timeline localiza e seleciona o novo projeto após a criação, mantendo preferências visuais. Participações e transportes possuem identidade visual própria e conexões contextuais baseadas nos vínculos retornados pelo planejamento.

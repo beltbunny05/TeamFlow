@@ -183,3 +183,9 @@ A migration aditiva `V8__transport_project_context.sql` acrescenta `origin_proje
 Transportes diretos usam `POST/PUT/DELETE /planning/direct/transports`, com `X-Organization-Id`, `Idempotency-Key` e `expectedRevision` nas alterações e exclusões. A atualização aceita duração nula para manter um transporte pendente; duração preenchida representa a duração manual confirmada. Respostas `202` continuam sendo acompanhadas por `GET /planning/operations/{operationId}` e `409` permanece uma resposta de concorrência/estrutura. O cliente reconcilia a timeline após a confirmação do servidor.
 
 As decisões 37.8.1–37.8.5 usam menu contextual para pendências, interação híbrida para confirmados, conexões ocultas por padrão e visíveis por hover/seleção, ajuste direto explícito, representação consistente nas três visões e preservação de transportes confirmados. O contrato atual ainda não fornece diagnóstico operacional específico de transporte nem cria automaticamente pendência após mudança de localidade; a interface não infere incompatibilidades ou duração de rota.
+
+### Refinamentos da criação e da timeline
+
+`UnifiedProjectRequest` aceita datas ausentes na entrada de criação. Planning Service e Project Service normalizam o período antes da persistência: cinco dias inclusivos sem datas, ou complemento de quatro dias quando apenas um extremo é informado. Não foi criada migration para esta alteração.
+
+As conexões projeto–participação não são um contrato REST novo: o frontend utiliza `allocation.projectId` e identificadores já retornados pelo agregado, desenhando somente linhas filhas visíveis. Localidade ausente não é substituída por valor fictício e não autoriza inferência de transporte.

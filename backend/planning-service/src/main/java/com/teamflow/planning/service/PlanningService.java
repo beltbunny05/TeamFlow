@@ -95,13 +95,14 @@ public class PlanningService {
 
     public UnifiedProjectResponse createUnified(UUID org, UnifiedProjectRequest request, String idempotencyKey, UUID correlationId) {
         requireIdempotencyKey(idempotencyKey);
-        if (request == null || request.plannedEndDate().isBefore(request.plannedStartDate())) throw new IllegalArgumentException("Project period is invalid");
-        PlanningOperationResponse operation = startUnified(org, request, idempotencyKey, correlationId);
+        UnifiedProjectRequest normalized = normalizeCreateRequest(request);
+        PlanningOperationResponse operation = startUnified(org, normalized, idempotencyKey, correlationId);
         if ("COMPLETED".equals(operation.status())) return mapper.convertValue(operation.result(), UnifiedProjectResponse.class);
         throw new OperationInProgressException("Unified project creation is " + operation.status());
     }
 
     public PlanningOperationResponse startUnified(UUID org, UnifiedProjectRequest request, String idempotencyKey, UUID correlationId) {
+        request = normalizeCreateRequest(request);
         String key = idempotencyKey.trim();
         JsonNode payload = mapper.valueToTree(request);
         ObjectNode envelope = mapper.createObjectNode().put("operationType", "CREATE_UNIFIED_PROJECT"); envelope.set("payload", payload);
@@ -112,6 +113,24 @@ public class PlanningService {
         if ("COMPLETED".equals(operation.status()) || "COMPENSATED".equals(operation.status())) return operation;
         runUnified(org, operation.id());
         return operations.find(org, operation.id()).orElseThrow();
+    }
+
+    private UnifiedProjectRequest normalizeCreateRequest(UnifiedProjectRequest request) {
+        if (request == null) throw new IllegalArgumentException("Project data is required");
+        LocalDate start = request.plannedStartDate();
+        LocalDate end = request.plannedEndDate();
+        if (start == null && end == null) {
+            start = LocalDate.now(java.time.ZoneOffset.UTC).withDayOfMonth(1);
+            end = start.plusDays(4);
+        } else if (start == null) {
+            start = end.minusDays(4);
+        } else if (end == null) {
+            end = start.plusDays(4);
+        }
+        if (end.isBefore(start)) throw new IllegalArgumentException("Project period is invalid");
+        return new UnifiedProjectRequest(request.identification(), request.client(), request.description(), start, end,
+                request.estimatedDurationDays(), request.localities(), request.priority(), request.continuousExecution(),
+                request.desiredPeople(), request.participations());
     }
 
     public PlanningOperationResponse startCoordinatedUpdate(UUID org, UUID projectId, long expectedRevision,

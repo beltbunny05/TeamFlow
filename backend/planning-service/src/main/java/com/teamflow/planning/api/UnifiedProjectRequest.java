@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.UUID;
 
 public record UnifiedProjectRequest(@NotBlank String identification, String client, String description,
-                                    @NotNull LocalDate plannedStartDate, @NotNull LocalDate plannedEndDate,
+                                    LocalDate plannedStartDate, LocalDate plannedEndDate,
                                     Integer estimatedDurationDays, @Valid List<UnifiedProjectLocality> localities,
                                     String priority, Boolean continuousExecution, Integer desiredPeople,
                                     @Valid List<UnifiedParticipation> participations) {

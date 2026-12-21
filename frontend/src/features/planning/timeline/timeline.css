@@ -76,10 +76,10 @@
 .timeline-allocation.is-selected { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .timeline-allocation.is-preview { opacity: .82; box-shadow: var(--elevation-functional); }
 .timeline-allocation:active { cursor: grabbing; }
-.timeline-resize-handle { position: absolute; top: 0; bottom: 0; z-index: 1; width: 7px; opacity: 0; cursor: ew-resize; }
+.timeline-resize-handle { position: absolute; top: 0; bottom: 0; z-index: 1; width: 7px; opacity: 0; pointer-events: none; cursor: ew-resize; }
 .timeline-resize-handle.is-start { left: 0; }
 .timeline-resize-handle.is-end { right: 0; }
-.timeline-allocation:hover .timeline-resize-handle, .timeline-allocation:focus-visible .timeline-resize-handle, .timeline-allocation.is-preview .timeline-resize-handle { opacity: 1; background: color-mix(in srgb, var(--color-primary) 25%, transparent); }
+.timeline-allocation.is-selected .timeline-resize-handle, .timeline-allocation.is-preview .timeline-resize-handle { opacity: 1; pointer-events: auto; background: color-mix(in srgb, var(--color-primary) 25%, transparent); }
 .timeline-preview-dates { margin-left: 6px; color: var(--color-primary); font-family: var(--font-mono); font-size: 9px; font-weight: var(--font-weight-medium); }
 .timeline-selection-status, .timeline-mutation-status { display: flex; align-items: center; gap: var(--space-3); margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border); color: var(--color-primary); background: var(--color-accent-soft); font-size: var(--font-size-xs); }
 .timeline-selection-status .ui-button { min-height: 24px; padding: 2px 6px; }
@@ -96,10 +96,11 @@
 .timeline-transport.is-preview { opacity: .82; }
 .timeline-transport.is-conflict { border-color: var(--conflict-border); color: var(--conflict-text); background: var(--conflict-background); box-shadow: var(--conflict-shadow); }
 .timeline-transport .timeline-resize-handle { opacity: 0; }
-.timeline-transport:hover .timeline-resize-handle, .timeline-transport:focus-visible .timeline-resize-handle, .timeline-transport.is-preview .timeline-resize-handle { opacity: 1; }
+.timeline-transport.is-selected .timeline-resize-handle, .timeline-transport.is-preview .timeline-resize-handle { opacity: 1; pointer-events: auto; }
 .timeline-pending-outside { left: var(--space-3); width: auto; gap: 4px; padding-inline: 6px; }
 .timeline-connections { position: absolute; inset: 0; z-index: var(--layer-content); width: var(--timeline-track-width); height: 100%; overflow: visible; pointer-events: none; }
 .timeline-connections line { stroke: var(--color-warning); stroke-width: 1.5; }
+.timeline-connections polyline { fill: none; stroke: var(--color-primary); stroke-width: 1.25; opacity: .55; }
 .timeline-connections circle { fill: var(--color-warning); }
 .timeline-pending-outside { position: static; width: auto; padding: 0 6px; gap: 4px; font-family: var(--font-ui); font-size: var(--font-size-xs); }
 .timeline-caption { display: flex; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-5); color: var(--color-text-secondary); font-family: var(--font-mono); font-size: var(--font-size-xs); }

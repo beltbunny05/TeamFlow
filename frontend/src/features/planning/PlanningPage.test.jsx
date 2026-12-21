@@ -75,6 +75,24 @@ describe('fluxo operacional direto da PlanningPage', () => {
     expect(body.fixed).toBeUndefined()
   })
 
+  it('permite salvar somente o nome e envia período automático de cinco dias', async () => {
+    render(<PlanningPage />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Criar' })).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Novo projeto' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Novo projeto' })).toBeInTheDocument())
+    fireEvent.change(screen.getByLabelText(/Nome/), { target: { value: 'Somente nome' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(screen.getByText('Projeto salvo.')).toBeInTheDocument())
+    const post = globalThis.fetch.mock.calls.find(([url, options]) => url.includes('/planning/projects') && options.method === 'POST')
+    const body = JSON.parse(post[1].body)
+    expect(body.plannedStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(body.plannedEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect((Date.parse(`${body.plannedEndDate}T00:00:00Z`) - Date.parse(`${body.plannedStartDate}T00:00:00Z`)) / 86400000).toBe(4)
+    expect(body.localities).toEqual([])
+    expect(body.participations).toEqual([])
+  })
+
   it('usa RESIZE ao editar o período do projeto para atualizar participações herdadas', () => {
     expect(projectEditMode({ plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' }, { plannedStartDate: '2026-12-04', plannedEndDate: '2026-12-05' })).toBe('RESIZE')
     expect(projectEditMode({ plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' }, { plannedStartDate: '2026-12-03', plannedEndDate: '2026-12-05' })).toBe('UPDATE')

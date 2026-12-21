@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -88,8 +89,22 @@ public class ProjectService {
 
     public ProjectResponse create(UUID organizationId, ProjectRequest request) {
         OffsetDateTime now = now();
-        Project project = fromRequest(UUID.randomUUID(), organizationId, request, 0, null, now, now);
+        Project project = fromRequest(UUID.randomUUID(), organizationId, normalizeCreateRequest(request), 0, null, now, now);
         return toResponse(repository.save(project));
+    }
+
+    private ProjectRequest normalizeCreateRequest(ProjectRequest request) {
+        LocalDate start = request.plannedStartDate();
+        LocalDate end = request.plannedEndDate();
+        if (start == null && end == null) {
+            start = LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
+            end = start.plusDays(4);
+        } else if (start == null) start = end.minusDays(4);
+        else if (end == null) end = start.plusDays(4);
+        if (end.isBefore(start)) throw new IllegalArgumentException("Project period is invalid");
+        return new ProjectRequest(request.identification(), request.client(), request.description(), start, end,
+                request.estimatedDurationDays(), request.competencies(), request.qualifications(), request.localities(),
+                request.services(), request.priority(), request.continuousExecution(), request.desiredPeople());
     }
 
     public ProjectPageResponse list(UUID organizationId, int page, int size) {

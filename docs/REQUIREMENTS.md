@@ -388,3 +388,13 @@ O intervalo de datas do MVP é inclusivo e em dias de calendário. A inclusão d
 ## 13. Direção de transição — Etapa 37.0
 
 Os requisitos e critérios anteriores continuam como histórico rastreável. Para novas implementações, R01–R22 em `docs/OPERATIONAL_REDESIGN.md` substituem o fluxo de aprovação global/propostas como experiência operacional. A persistência de conflitos e a edição direta só podem ser implementadas depois dos contratos de versionamento, idempotência, revalidação e consistência distribuída definidos em `docs/MIGRATION_PLAN.md`. Nenhum requisito antigo deve ser removido silenciosamente.
+
+## Refinamentos funcionais — Etapa 37.8
+
+RF-37.8.1 — O formulário unificado de novo projeto exige apenas identificação; localidade, datas, equipe, funcionário, cliente, descrição e quantidade desejada são opcionais.
+
+RF-37.8.2 — A criação persiste período inclusivo válido de cinco dias quando nenhuma data é fornecida, completa datas parciais e rejeita inversões.
+
+RF-37.8.3 — A timeline mostra alças de resize somente para a barra selecionada e diferencia participações com ícone de pessoa.
+
+RF-37.8.4 — Conexões projeto–participação usam somente relações explícitas do agregado, sem inferência por proximidade e sem duplicidade.

@@ -515,3 +515,7 @@ Conflitos operacionais não provocam compensação; referências inválidas, iso
 ### Aceitação backend — Etapa 37.3.3
 
 As regras de períodos inclusivos, `INHERITED`/`CUSTOM`, persistência de conflitos, isolamento organizacional, exclusão lógica, restauração, snapshots e transportes manuais foram exercitadas com PostgreSQL e serviços reais. A aceitação não altera as regras históricas de propostas ou `fixed`; esses elementos permanecem compatíveis até a etapa de transição autorizada.
+
+### Refinamentos da Etapa 37.8
+
+Na criação unificada, o nome do projeto é o único campo obrigatório. Localidade, recursos, cliente, descrição, quantidade desejada e datas são opcionais. A criação sem datas recebe um período inclusivo de cinco dias, completando datas parciais por quatro dias; intervalos invertidos continuam inválidos. A persistência normaliza datas antes de gravar e não cria períodos nulos. Projetos sem localidade permanecem válidos, mas não fornecem base para inferir origem, destino ou compatibilidade logística.

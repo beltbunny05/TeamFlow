@@ -25,6 +25,8 @@ export function PlanningPage({ initialContext = null }) {
   const [saveState, setSaveState] = useState(null)
   const [error, setError] = useState('')
   const [timelineRefreshKey, setTimelineRefreshKey] = useState(0)
+  const [timelineData, setTimelineData] = useState(null)
+  const [focusProjectId, setFocusProjectId] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [transportModalOpen, setTransportModalOpen] = useState(false)
   const [transportForm, setTransportForm] = useState(null)
@@ -65,7 +67,8 @@ export function PlanningPage({ initialContext = null }) {
       const status = finalResult?.status
       if (status === 'COMPENSATED') throw new Error('A operação foi compensada e o projeto não foi concluído.')
       if (status === 'FAILED' || status === 'RECOVERY_REQUIRED') { setSaveState(status); throw new Error(finalResult.errorMessage || 'A operação exige recuperação no servidor.') }
-      setSaveState(finalResult.persistenceStatus || 'SAVED'); closeProjectModal(); setTimelineRefreshKey((value) => value + 1)
+      const createdProjectId = finalResult?.result?.project?.id || finalResult?.project?.id || finalResult?.result?.projectId || finalResult?.projectId
+      setSaveState(finalResult.persistenceStatus || 'SAVED'); closeProjectModal(); if (!editing && createdProjectId) setFocusProjectId(createdProjectId); setTimelineRefreshKey((value) => value + 1)
     } catch (saveError) { if (saveError.name !== 'AbortError') { setError(saveError.message); setSaveState(saveError.code === 'OPERATION_POLL_TIMEOUT' ? 'PROCESSING' : null) } } finally { setSaving(false) }
   }
   const recoverPending = async () => {
@@ -181,8 +184,8 @@ export function PlanningPage({ initialContext = null }) {
   return <section className="planning-page">
     <div className="planning-toolbar"><div className="create-menu-wrap" ref={createMenuRef} onMouseEnter={cancelClose} onMouseLeave={scheduleClose}><Button icon={IconPlus} aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => setCreateMenuOpen((value) => !value)}>Criar</Button>{createMenuOpen && <div className="create-menu" role="menu" aria-label="Criar novo registro"><button type="button" role="menuitem" onClick={openProject}>Novo projeto</button><button type="button" role="menuitem" onClick={() => openModule('#teams')}>Nova equipe</button><button type="button" role="menuitem" onClick={() => openModule('#employees')}>Novo funcionário</button></div>}</div></div>
     {error && <ErrorMessage>{error}</ErrorMessage>}{catalogError && <ErrorMessage>{catalogError}</ErrorMessage>}{saveState && <p className={saveState.includes('CONFLICT') || saveState.includes('PENDING') ? 'warning-message' : 'success-message'} role="status">{saveStateLabel(saveState)} {saveState === 'PROCESSING' && !saving && <button className="text-button" type="button" onClick={recoverPending}>Consultar operação</button>}</p>}
-    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} onTransportEdit={openTransportEditor} onTransportCancel={requestTransportCancel} onTimelineMutation={persistTimelineMutations} />
-    <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
+    <TimelinePanel initialContext={initialContext} refreshKey={timelineRefreshKey} focusProjectId={focusProjectId} onTimelineData={setTimelineData} onAllocationClick={openAllocationEditor} onProjectDelete={requestProjectDelete} onAllocationRemove={removeAllocation} onTransportEdit={openTransportEditor} onTransportCancel={requestTransportCancel} onTimelineMutation={persistTimelineMutations} />
+    <Modal open={projectModalOpen} title={projectModalMode === 'edit' ? 'Editar projeto' : 'Novo projeto'} onClose={closeProjectModal}>{loadingProject ? <LoadingState label="Carregando projeto…" /> : <UnifiedProjectForm mode={projectModalMode} initialValue={projectFormValue || undefined} defaultReferenceDate={projectReferenceDate(timelineData)} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} saving={saving} formError={error} onSubmit={saveProject} onCancel={closeProjectModal} />}</Modal>
     <Modal open={transportModalOpen} title="Editar transporte" onClose={() => { if (!saving) { setTransportModalOpen(false); setTransportForm(null) } }}>
       <form className="transport-editor-form" onSubmit={saveTransport}>
         <FormField label="Origem" required><Input value={transportForm?.origin || ''} onChange={(event) => setTransportForm((current) => ({ ...current, origin: event.target.value }))} required /></FormField>
@@ -198,3 +201,10 @@ export function PlanningPage({ initialContext = null }) {
 }
 
 function saveStateLabel(state) { return { SAVING: 'Salvando projeto…', PROCESSING: 'Processando no servidor. A operação continua sendo acompanhada.', SAVED: 'Projeto salvo.', SAVED_WITH_CONFLICTS: 'Projeto salvo com conflitos operacionais.', SAVED_WITH_PENDING: 'Projeto salvo com pendências operacionais.', SAVED_WITH_INCOMPLETE_EVALUATION: 'Projeto salvo; a avaliação operacional está incompleta.', COMPLETED: 'Projeto salvo.', RECOVERY_REQUIRED: 'A operação exige recuperação no servidor.', COMPENSATED: 'A operação foi compensada; nenhuma criação foi confirmada.' }[state] || `Estado da operação: ${state}` }
+
+function projectReferenceDate(data) {
+  const starts = (data?.projects || []).map((project) => project.plannedStartDate).filter(Boolean).filter((date) => !data?.from || !data?.to || (date >= data.from && date <= data.to)).sort()
+  if (starts.length) return starts[0]
+  const now = new Date()
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`
+}

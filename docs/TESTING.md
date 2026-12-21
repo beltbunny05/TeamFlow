@@ -577,3 +577,7 @@ Foram adicionados testes para:
 Resultado atual: `cd frontend && npm test -- --run` — 7 arquivos e 73 testes aprovados; `npm run build` — aprovado; `git diff --check` — aprovado.
 
 Limitações reais: jsdom não comprova a precisão física do auto-scroll, handles, clipping, sticky, zoom ou interação com sidebar em resoluções reais. O host não possui `mvn`; a suíte do Planning Service foi executada no container `maven:3.9.11-eclipse-temurin-21` com socket Docker e `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`, resultando em 50 testes aprovados, 0 falhas e 0 erros. Operações coletivas não possuem endpoint atômico: são sequenciais, com possibilidade de sucesso parcial e recarga para reconciliação. A validação manual de escrita pela interface em navegador real permanece pendente.
+
+### Refinamentos da Etapa 37.8
+
+Foram adicionados testes para criação apenas com nome, período inclusivo automático, datas parciais, handles ocultos até seleção, ícones de participação e conexões condicionadas à expansão/visibilidade. Resultado atual: frontend 8 arquivos e 84 testes aprovados; Project Service 8/8; Planning Service 50/50 com Testcontainers; build Vite, builds Docker, Compose e smoke de saúde aprovados. A validação física em navegador real continua necessária. Não há endpoint para validar atomicidade coletiva ou reavaliação automática de transportes; essas limitações não são mascaradas como cobertura funcional.

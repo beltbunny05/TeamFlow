@@ -286,3 +286,7 @@ Ao revisar uma decisão, preservar sua versão anterior e registrar data, respon
 ## Registro posterior — Etapa 37.0
 
 As decisões funcionais R01–R22 e seu contexto de migração estão em `docs/OPERATIONAL_REDESIGN.md`. Este documento continua preservando o histórico RN-DEC-01–RN-DEC-20; não houve substituição silenciosa de justificativas, alternativas ou evidências. A matriz de implementação futura deve distinguir decisão aprovada, implementação e validação experimental.
+
+## Refinamentos aprovados — Etapa 37.8
+
+O fluxo unificado aceita somente o nome como obrigatório e aplica período inicial de cinco dias inclusivos, sem criar “Projeto rápido”. Handles de resize aparecem apenas após seleção explícita. Participações usam `IconUser`; conexões projeto–participação usam exclusivamente `projectId` do agregado, ficam ocultas por padrão e não representam dependência temporal.

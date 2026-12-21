@@ -199,3 +199,7 @@ O botão `Criar` utiliza somente o ícone Tabler de adição e o texto, sem seta
 A causa raiz da inconsistência da sidebar era a combinação de `position: sticky` com um item de grid esticado pela altura total do conteúdo: o elemento tinha apenas `min-height: 100vh`, sem viewport próprio nem rolagem interna. A correção aplica `height` e `max-height` de `100vh`, `align-self: start`, `overflow-y: auto` e `overflow-x: hidden`. Assim, a sidebar permanece visível na rolagem da área principal e navegação/controle continuam no mesmo fluxo vertical, mantendo as larguras de 224 px e 56 px.
 
 O seletor de densidade estava fora do seletor legado `.timeline-visual-controls select`, portanto recebia a aparência nativa do navegador. Ele passou a reutilizar o componente `Select` interno, com indicador `IconChevronDown`, fonte Geist (`--font-ui`), superfície secundária, texto Electric Navy, borda inferior institucional e foco global acessível. A semântica nativa e o comportamento das densidades foram preservados.
+
+### Refinamentos visuais — Etapa 37.8
+
+As barras de participação usam `IconUser`, mantendo paleta e indicadores de conflito; transportes continuam usando `IconTruck`. Handles permanecem ocultos em hover e aparecem somente após seleção explícita. As conexões projeto–participação são SVG contínuas, finas, ortogonais e não interativas, usando os tokens existentes.

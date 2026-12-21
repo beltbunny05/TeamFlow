@@ -320,12 +320,51 @@ describe('estrutura visual da timeline', () => {
     const onTimelineMutation = vi.fn().mockResolvedValue(undefined)
     render(<TimelineView data={interactiveData()} onTimelineMutation={onTimelineMutation} />)
     const bar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    fireEvent.click(bar)
     const handle = bar.querySelector('[data-resize-handle="resize-end"]')
     fireEvent.pointerDown(handle, { button: 0, clientX: 100 })
     fireEvent.pointerMove(window, { clientX: 172 })
     fireEvent.pointerUp(window)
     await waitFor(() => expect(onTimelineMutation).toHaveBeenCalledTimes(1))
     expect(onTimelineMutation.mock.calls[0][0][0]).toMatchObject({ mode: 'RESIZE', startDate: '2027-03-02', endDate: '2027-03-05' })
+  })
+
+  it('mantém as alças ocultas até a seleção explícita', () => {
+    render(<TimelineView data={interactiveData()} />)
+    const bar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    fireEvent.mouseEnter(bar)
+    expect(bar).not.toHaveClass('is-selected')
+    fireEvent.click(bar)
+    expect(bar).toHaveClass('is-selected')
+  })
+
+  it('diferencia participações com ícone de pessoa sem alterar a barra do projeto', () => {
+    const integrated = interactiveData({
+      teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: [], allocationIds: ['allocation-1', 'allocation-2'], proposalAllocationIds: [] }],
+      projects: [{ ...interactiveData().projects[0], allocationIds: ['allocation-1', 'allocation-2'] }],
+    })
+    render(<TimelineView data={integrated} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir recursos' }))
+    expect(document.querySelectorAll('.timeline-participation-icon')).toHaveLength(2)
+    expect(document.querySelector('.timeline-allocation.is-project-bar .timeline-participation-icon')).not.toBeInTheDocument()
+  })
+
+  it('conecta projeto e participação somente quando a participação está visível', async () => {
+    const integrated = interactiveData({
+      teams: [{ id: 'team-1', identification: 'Equipe Norte', employeeIds: [], allocationIds: ['allocation-1'], proposalAllocationIds: [] }],
+      projects: [{ ...interactiveData().projects[0], allocationIds: ['allocation-1'] }],
+    })
+    const scrollRef = { current: null }
+    render(<TimelineView data={integrated} scrollRef={scrollRef} />)
+    const projectBar = screen.getByRole('button', { name: /Projeto Alfa · 2027-03-02/ })
+    fireEvent.mouseEnter(projectBar)
+    expect(document.querySelector('.timeline-connections')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir recursos' }))
+    await waitFor(() => expect(screen.getAllByText('Equipe Norte').length).toBeGreaterThan(0))
+    fireEvent.mouseEnter(projectBar)
+    await waitFor(() => expect(document.querySelector('.timeline-connections polyline')).toBeInTheDocument())
+    fireEvent.mouseLeave(projectBar)
+    await waitFor(() => expect(document.querySelector('.timeline-connections polyline')).not.toBeInTheDocument())
   })
 
   it('seleciona intervalo na mesma linha com Cmd/Ctrl e movimenta cada participação uma vez', async () => {
